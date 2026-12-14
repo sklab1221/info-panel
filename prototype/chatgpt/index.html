@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="ja" data-theme="dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex, nofollow">
+  <meta name="color-scheme" content="dark light">
+  <title>家庭用インフォメーションパネル</title>
+  <script>
+    // ローカルから直接開く場合も、仮データの指定がURLに残るようにする。
+    var entry = new URL(location.href);
+    if (entry.protocol === 'file:' && !entry.searchParams.has('mock')) {
+      entry.searchParams.set('mock', '1');
+      location.replace(entry.href);
+    }
+    document.documentElement.dataset.theme = entry.searchParams.get('theme') === 'light' ? 'light' : 'dark';
+  </script>
+  <link rel="stylesheet" href="./style.css">
+  <script defer src="./chart.umd.min.js"></script>
+  <script defer src="./mock.js"></script>
+  <script defer src="./app.js"></script>
+</head>
+<body>
+  <div class="dashboard" id="dashboard" hidden>
+    <header class="masthead" id="masthead"></header>
+    <main class="page" id="page"></main>
+    <footer class="foot">
+      <nav class="pager" id="pager" aria-label="ページ"></nav>
+      <nav class="appearance" id="appearance" aria-label="テーマ"></nav>
+    </footer>
+  </div>
+  <dialog class="sheet" id="sheet" aria-labelledby="sheet-title">
+    <div class="sheet-header">
+      <h2 id="sheet-title"></h2>
+      <form method="dialog"><button class="close" aria-label="閉じる">×</button></form>
+    </div>
+    <div class="sheet-body" id="sheet-body"></div>
+  </dialog>
+</body>
+</html>
