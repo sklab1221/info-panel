@@ -1,0 +1,116 @@
+<!DOCTYPE html>
+<html lang="ja" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<!-- 検索エンジンに載せない(公開リポジトリ・公開URLのため) -->
+<meta name="robots" content="noindex, nofollow, noarchive">
+<meta name="referrer" content="no-referrer">
+<title>おうちパネル(プロトタイプ)</title>
+<script>
+  // 描画前にテーマを決めて、ちらつきを防ぐ(既定はダーク)
+  (function () {
+    var m = /[?&]theme=(light|dark)\b/.exec(location.search);
+    document.documentElement.setAttribute('data-theme', m ? m[1] : 'dark');
+  })();
+</script>
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+<div id="stage" class="stage" aria-live="off">
+
+  <!-- ===== ヘッダー(全ページ共通) ===== -->
+  <header class="hdr">
+    <div class="clock">
+      <div id="clock-time" class="clock-time">--:--</div>
+      <div class="clock-date">
+        <div id="clock-md" class="clock-md"></div>
+        <div id="clock-wd" class="clock-wd"></div>
+      </div>
+    </div>
+    <button id="rooms" class="rooms" type="button" data-sheet="remo" aria-label="室温と家電の操作"></button>
+    <div id="conn" class="conn"></div>
+  </header>
+
+  <!-- ===== ページ(左右スワイプ) ===== -->
+  <main id="viewport" class="viewport">
+    <div id="track" class="track">
+
+      <!-- 1ページ目 -->
+      <section class="page page1" data-page="0">
+        <div class="p1-cols">
+          <div id="baby-card" class="card col-baby"></div>
+          <div class="col-mid">
+            <div id="cal-card" class="card card-cal" data-sheet="calendar" role="button" tabindex="0"></div>
+            <div id="trash-card" class="card card-trash" data-sheet="trash" role="button" tabindex="0"></div>
+          </div>
+          <div id="transit-card" class="card col-transit" data-sheet="transit" role="button" tabindex="0"></div>
+        </div>
+        <div id="weather-band" class="card weather-band" data-sheet="weather" role="button" tabindex="0"></div>
+      </section>
+
+      <!-- 2ページ目: 赤ちゃんの1日と推移 -->
+      <section class="page page2" data-page="1">
+        <div id="tl-card" class="card tl-card"></div>
+        <div class="p2-bottom">
+          <div class="p2-head">
+            <h2 class="card-h">日別の推移<span id="p2-stale"></span></h2>
+            <div class="seg" role="tablist" aria-label="期間">
+              <button type="button" data-days="7">7日</button>
+              <button type="button" data-days="14" class="on">14日</button>
+              <button type="button" data-days="28">28日</button>
+            </div>
+          </div>
+          <div class="chart-grid">
+            <div class="card ch-cell"><h3 class="ch-h">ミルク量 <small>ml</small></h3><div class="ch-box"><canvas id="ch-milk"></canvas></div></div>
+            <div class="card ch-cell"><h3 class="ch-h">母乳時間 <small>分</small></h3><div class="ch-box"><canvas id="ch-breast"></canvas></div></div>
+            <div class="card ch-cell"><h3 class="ch-h">授乳回数 <small>回</small></h3><div class="ch-box"><canvas id="ch-feeds"></canvas></div></div>
+            <div class="card ch-cell"><h3 class="ch-h">おむつ回数 <small>回</small></h3><div class="ch-box"><canvas id="ch-diaper"></canvas></div></div>
+            <div class="card ch-cell"><h3 class="ch-h">授乳の最長間隔 <small>時間</small></h3><div class="ch-box"><canvas id="ch-gap"></canvas></div></div>
+            <div id="hint-cell" class="card ch-cell hint-cell"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- 3ページ目: 体重 -->
+      <section class="page page3" data-page="2">
+        <div id="w-tiles" class="w-tiles"></div>
+        <div class="card w-chart-card">
+          <h2 class="card-h">体重の推移<span id="p3-stale"></span></h2>
+          <div class="w-chart-box"><canvas id="ch-weight"></canvas></div>
+        </div>
+        <div id="w-table" class="card w-table-card"></div>
+      </section>
+
+    </div>
+  </main>
+
+  <nav id="dots" class="dots" aria-label="ページ"></nav>
+
+  <!-- 下から出る詳細 -->
+  <div id="sheet-bg" class="sheet-bg" hidden></div>
+  <div id="sheet" class="sheet" role="dialog" aria-modal="true" aria-labelledby="sheet-title" hidden>
+    <div class="sheet-head">
+      <h2 id="sheet-title" class="sheet-title"></h2>
+      <button type="button" class="sheet-close" data-close="1" aria-label="閉じる">✕ 閉じる</button>
+    </div>
+    <div id="sheet-body" class="sheet-body"></div>
+  </div>
+
+  <!-- タイムラインの吹き出し / 通知 -->
+  <div id="pop" class="pop" hidden></div>
+  <div id="toast" class="toast" hidden></div>
+
+  <!-- トークン未設定のとき -->
+  <div id="empty" class="empty" hidden>表示するデータがありません</div>
+</div>
+
+<!-- グラフ: Chart.js を同梱(CDNに依存しない) -->
+<script src="vendor/chart.umd.min.js"></script>
+<script src="js/mock.js"></script>
+<script src="js/util.js"></script>
+<script src="js/charts.js"></script>
+<script src="js/timeline.js"></script>
+<script src="js/app.js"></script>
+</body>
+</html>

@@ -1,0 +1,5 @@
+# 検索エンジンの巡回を断る
+# 注意: robots.txt はサイトの最上位(https://<ユーザー>.github.io/robots.txt)にあるときだけ有効です。
+# プロジェクトのページ(/<リポジトリ>/...)では、index.html の noindex メタタグで防ぎます。
+User-agent: *
+Disallow: /
