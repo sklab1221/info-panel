@@ -40,8 +40,9 @@ function state_(now,props) {
     calendar:[props.getProperty('CALENDAR_ID'),jstDay_(now)]
   };
   for(const name of Object.keys(SETTINGS.providers)) {
-    const key='p2:'+name+':'+Utilities.base64EncodeWebSafe(Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256,JSON.stringify(identity[name])));
-    work[name]={key,stored:'P2_'+name.toUpperCase()+'_SNAPSHOT',ttl:SETTINGS.providers[name]};
+    const identityKey='p2:'+name+':'+Utilities.base64EncodeWebSafe(Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256,JSON.stringify(identity[name])));
+    const key=name==='weather'?identityKey+':'+jstDay_(now):identityKey;
+    work[name]={key,identityKey,stored:'P2_'+name.toUpperCase()+'_SNAPSHOT',ttl:SETTINGS.providers[name]};
   }
   const sections={};
   // 最初のキャッシュ確認はロック不要。取得が必要な時だけ共有ロックを取る。
@@ -55,7 +56,7 @@ function state_(now,props) {
         if(sections[name].fresh)continue;
         try {
           const data=name==='weather'?weather_(now,props):calendar_(now,props);
-          const rec={version:1,key:item.key,at:now,data}, payload=JSON.stringify(rec);
+          const rec={version:1,key:item.key,identityKey:item.identityKey,at:now,data}, payload=JSON.stringify(rec);
           try { cache.put(item.key,payload,item.ttl); } catch (_) {}
           // 予定が多数・長文の場合は1値9KB制約に合わせて分割せず、
           // 最新キャッシュを優先する。古いスナップショットで上書きしない。
@@ -74,21 +75,21 @@ function state_(now,props) {
   const out={};
   for(const name of Object.keys(work)){
     const result=sections[name],r=result.record;
-    out[name]=r?{status:result.failed||now-r.at>work[name].ttl*2000?'stale':'ok',updatedAt:new Date(r.at).toISOString(),data:r.data}
+    out[name]=r?{status:result.failed||r.key!==work[name].key||now-r.at>work[name].ttl*2000?'stale':'ok',updatedAt:new Date(r.at).toISOString(),data:r.data}
       :{status:'error',updatedAt:null,data:null};
   }
   return {generatedAt:new Date(now).toISOString(),sections:out};
 }
 function cached_(item,cache,props,now) {
   const parse=raw=>{
-    try {const r=JSON.parse(raw);return r&&r.version===1&&r.key===item.key&&Number.isFinite(r.at)&&r.at<=now&&r.data&&typeof r.data==='object'?r:null;}
+    try {const r=JSON.parse(raw);return r&&r.version===1&&(r.key===item.key||r.identityKey===item.identityKey)&&Number.isFinite(r.at)&&r.at<=now&&r.data&&typeof r.data==='object'?r:null;}
     catch (_) {return null;}
   };
   const get=key=>{try{return cache.get(key);}catch (_){return null;}};
   const hit=parse(get(item.key));
   const record=hit||parse(props.getProperty(item.stored));
   const failed=get(item.key+':retry')==='1';
-  return {record,failed,fresh:failed||Boolean(record&&now-record.at<item.ttl*1000)};
+  return {record,failed,fresh:failed||Boolean(record&&record.key===item.key&&now-record.at<item.ttl*1000)};
 }
 
 // 1分ごとのトリガーに2分間のゲートをかける。フェーズ2のtickは外部取得を行わない。

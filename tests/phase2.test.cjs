@@ -107,3 +107,22 @@ test('時計トリガーが重複せず2分枠を1回だけ扱う',()=>{
   t.flags.lock=false;
   assert.doesNotThrow(()=>c.tick());
 });
+
+test('JSTの翌日には天気を取り直し、失敗時にだけ前の予報をstaleで返す',()=>{
+  const t=setup();
+  const before=t.api().sections.weather;
+  assert.equal(before.data.daily[0].date,'2026-01-01');
+  t.flags.now+=10*60000;
+  t.flags.wFail=true;
+  const fallback=t.api().sections.weather;
+  assert.equal(t.flags.weather,2);
+  assert.equal(fallback.status,'stale');
+  assert.deepEqual(fallback.data,before.data);
+  t.flags.wFail=false;t.flags.now+=60000;
+  t.weather.daily.time.shift();t.weather.daily.time.push('2026-01-08');
+  const after=t.api().sections.weather;
+  assert.equal(t.flags.weather,3);
+  assert.equal(after.status,'ok');
+  assert.equal(after.data.daily[0].date,'2026-01-02');
+  assert.equal(after.data.hourly[0].time,'2026-01-02T00:00:00+09:00');
+});
