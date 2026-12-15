@@ -1,0 +1,118 @@
+'use strict';
+
+const SETTINGS = Object.freeze({
+  timezone:'Asia/Tokyo', offset:9*3600000, day:86400000, retry:60, tick:120000,
+  providers:{weather:3600, calendar:300}
+});
+
+// ウェブアプリの入口。トークンを検証するまで個人データを読まない。
+function doGet(e) {
+  const p = e && e.parameters || {};
+  const k = Array.isArray(p.k) && p.k.length === 1 ? p.k[0] : '';
+  const action = Array.isArray(p.action) && p.action.length === 1 ? p.action[0] : '';
+  try {
+    const props=PropertiesService.getScriptProperties();
+    if (!authorized_(k,props.getProperty('API_SHARED_TOKEN'))) return json_({error:'unauthorized'});
+    if(action!=='state') return json_({error:'unsupported_action'});
+    return json_(state_(Date.now(),props));
+  } catch (_) {return json_({error:'temporarily_unavailable'});}
+}
+function doPost() {return json_({error:'unsupported_action'});}
+function json_(data) {return ContentService.createTextOutput(JSON.stringify(data)).setMimeType(ContentService.MimeType.JSON);}
+function authorized_(provided,saved) {
+  const valid=v=>typeof v==='string' && /^[A-Za-z0-9_-]{32,128}$/.test(v);
+  if(!valid(provided)||!valid(saved))return false;
+  let diff=provided.length^saved.length;
+  for(let i=0;i<128;i++)diff|=(provided.charCodeAt(i)||0)^(saved.charCodeAt(i)||0);
+  return diff===0;
+}
+function jstDay_(now,plus) {return new Date(now+SETTINGS.offset+(plus||0)*SETTINGS.day).toISOString().slice(0,10);}
+function jstMidnight_(date) {return Date.parse(date+'T00:00:00+09:00');}
+function setting_(props,key) {
+  const value=props.getProperty(key);
+  if(typeof value!=='string'||!value.trim())throw new Error('missing_configuration');
+  return value.trim();
+}
+function state_(now,props) {
+  const cache=CacheService.getScriptCache(), work={};
+  const identity={
+    weather:[props.getProperty('WEATHER_LATITUDE'),props.getProperty('WEATHER_LONGITUDE')],
+    calendar:[props.getProperty('CALENDAR_ID'),jstDay_(now)]
+  };
+  for(const name of Object.keys(SETTINGS.providers)) {
+    const key='p2:'+name+':'+Utilities.base64EncodeWebSafe(Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256,JSON.stringify(identity[name])));
+    work[name]={key,stored:'P2_'+name.toUpperCase()+'_SNAPSHOT',ttl:SETTINGS.providers[name]};
+  }
+  const sections={};
+  // 最初のキャッシュ確認はロック不要。取得が必要な時だけ共有ロックを取る。
+  for(const name of Object.keys(work))sections[name]=cached_(work[name],cache,props,now);
+  if(Object.keys(sections).some(n=>!sections[n].fresh)) {
+    const lock=LockService.getScriptLock();
+    if(lock.tryLock(450))try {
+      for(const name of Object.keys(work)) {
+        const item=work[name];
+        sections[name]=cached_(item,cache,props,now);
+        if(sections[name].fresh)continue;
+        try {
+          const data=name==='weather'?weather_(now,props):calendar_(now,props);
+          const rec={version:1,key:item.key,at:now,data}, payload=JSON.stringify(rec);
+          try { cache.put(item.key,payload,item.ttl); } catch (_) {}
+          // 予定が多数・長文の場合は1値9KB制約に合わせて分割せず、
+          // 最新キャッシュを優先する。古いスナップショットで上書きしない。
+          try {
+            if(Utilities.newBlob(payload).getBytes().length<=8500)props.setProperty(item.stored,payload);
+            else props.deleteProperty(item.stored);
+          }catch (_) {}
+          sections[name]={record:rec,fresh:true,failed:false};
+        }catch (_) {
+          sections[name].failed=true;
+          try {cache.put(item.key+':retry','1',SETTINGS.retry);}catch (_) {}
+        }
+      }
+    }finally {lock.releaseLock();}
+  }
+  const out={};
+  for(const name of Object.keys(work)){
+    const result=sections[name],r=result.record;
+    out[name]=r?{status:result.failed||now-r.at>work[name].ttl*2000?'stale':'ok',updatedAt:new Date(r.at).toISOString(),data:r.data}
+      :{status:'error',updatedAt:null,data:null};
+  }
+  return {generatedAt:new Date(now).toISOString(),sections:out};
+}
+function cached_(item,cache,props,now) {
+  const parse=raw=>{
+    try {const r=JSON.parse(raw);return r&&r.version===1&&r.key===item.key&&Number.isFinite(r.at)&&r.at<=now&&r.data&&typeof r.data==='object'?r:null;}
+    catch (_) {return null;}
+  };
+  const get=key=>{try{return cache.get(key);}catch (_){return null;}};
+  const hit=parse(get(item.key));
+  const record=hit||parse(props.getProperty(item.stored));
+  const failed=get(item.key+':retry')==='1';
+  return {record,failed,fresh:failed||Boolean(record&&now-record.at<item.ttl*1000)};
+}
+
+// 1分ごとのトリガーに2分間のゲートをかける。フェーズ2のtickは外部取得を行わない。
+function installTickTrigger() {
+  const lock=LockService.getScriptLock();
+  lock.waitLock(10000);
+  try {
+    const list=ScriptApp.getProjectTriggers().filter(t=>t.getHandlerFunction()==='tick');
+    if(list.length===1 && list[0].getEventType()===ScriptApp.EventType.CLOCK)return '既存のトリガーを維持しました';
+    if(list.length)throw new Error('tick の既存トリガーを確認してください');
+    ScriptApp.newTrigger('tick').timeBased().everyMinutes(1).create();
+    return 'tick を1件作成しました';
+  }finally {lock.releaseLock();}
+}
+function tick() {
+  const lock=LockService.getScriptLock();
+  if(!lock.tryLock(100))return;
+  try {claimTick_(PropertiesService.getScriptProperties(),Date.now());}
+  finally {lock.releaseLock();}
+}
+function claimTick_(props,now) {
+  const slot=Math.floor(now/SETTINGS.tick), key='P2_LAST_TICK_SLOT';
+  const previous=props.getProperty(key);
+  if(previous!==null&&Number(previous)>=slot)return false;
+  props.setProperty(key,String(slot));
+  return true;
+}
