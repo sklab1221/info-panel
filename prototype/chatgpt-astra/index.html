@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="ja" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex,nofollow,noarchive">
+<meta name="referrer" content="no-referrer">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src 'none'; base-uri 'none'; form-action 'none'">
+<title>家族のいちにち｜表示見本</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="./style.css">
+<script defer src="./chart.umd.min.js"></script>
+<script defer src="./mock.js"></script>
+<script defer src="./app.js"></script>
+</head>
+<body>
+<div id="stage" hidden>
+  <header id="header"></header>
+  <main id="main"></main>
+  <div id="veil" hidden>
+    <section id="sheet" role="dialog" aria-modal="true" aria-labelledby="title">
+      <div class="sheet-head"><h2 id="title"></h2><button data-close aria-label="閉じる">×</button></div>
+      <div id="sheet-body"></div>
+    </section>
+  </div>
+  <div id="tip" role="status" hidden></div>
+</div>
+<noscript>JavaScript を有効にしてください。</noscript>
+</body>
+</html>
