@@ -54,6 +54,8 @@ form input{border:1px solid var(--rule);border-radius:15px;min-height:64px;backg
 form label{display:block;margin:15px 0 5px}
 @media(max-width:900px){header{flex-wrap:wrap}.grid{grid-template-columns:1fr}.weather{grid-template-columns:repeat(4,1fr)}}
 </style>
+<?!= includeCharts_(); ?>
+<?!= includeBabyView_(); ?>
 </head>
 <body>
 <div class="wrap">
@@ -67,13 +69,16 @@ form label{display:block;margin:15px 0 5px}
   <button type="submit">表示する</button><p id="login-error" role="alert"></p>
 </form>
 <main id="main" hidden>
+<nav id="baby-nav" class="baby-nav" aria-label="ページ切り替え" hidden></nav>
+<div id="family-home">
 <div class="grid">
-  <section class="panel hero"><div class="eyebrow">家庭用インフォメーション</div><h1>家族のいちにち</h1>
-    <p>室温をタップすると、部屋の家電を操作できます。</p><strong aria-hidden="true">⌂</strong><p class="muted">赤ちゃん・鉄道・バスの実データは未接続です。</p></section>
+  <section id="baby-hero" class="panel hero baby-hero" aria-label="赤ちゃんと妊娠期"></section>
   <section class="panel"><div class="section-title"><h2>今日の予定</h2><button data-detail="calendar">詳細</button></div><div id="calendar"></div></section>
   <section class="panel"><div class="section-title"><h2>ゴミ出し</h2><button data-detail="trash">14日分</button></div><div id="trash"></div></section>
 </div>
 <section class="panel weather" id="weather" aria-label="週間天気"></section>
+</div>
+<div id="baby-extra" class="baby-view" hidden></div>
 </main>
 </div>
 <dialog id="details" aria-labelledby="sheet-title"><div class="sheet-head"><h2 id="sheet-title"></h2><button id="close" aria-label="閉じる">×</button></div>
@@ -86,7 +91,7 @@ form label{display:block;margin:15px 0 5px}
     feedback:$('#feedback'),status:$('#status'),login:$('#login-error')};
   const modes={cool:'冷房',warm:'暖房',dry:'除湿',auto:'自動',blow:'送風'};
   const theme=light=>{document.documentElement.dataset.theme=light?'light':'dark';$('#theme').textContent=light?'☾':'☀︎';};
-  let mock=false, token='',state=null,selected=null,busy=false,blocked=0,readBusy=false,offline=false,requestCount=0;
+  let mock=false, mockMode='pregnancy', mockPage=1, token='',state=null,selected=null,busy=false,blocked=0,readBusy=false,offline=false,requestCount=0;
   const stable={};
   const min=(msg)=>{const p=document.createElement('p');p.className='muted';p.textContent=msg;return p;};
   const node=(tag,text,cls)=>{const n=document.createElement(tag);if(text!==undefined)n.textContent=text;if(cls)n.className=cls;return n;};
@@ -118,6 +123,7 @@ form label{display:block;margin:15px 0 5px}
   }
   function clockThemed(){
     clock();freshLabel();
+    if(state&&window.babyPanel)babyPanel.tick(mock?Date.parse(state.generatedAt):Date.now());
     if(blocked&&Date.now()>=blocked&&selected&&selected.type==='room'&&els.details.open&&!busy){
       blocked=0;roomPanel(selected.id,'再操作できます。実機の状態を確認してから押してください。',true);
     }
@@ -168,6 +174,7 @@ form label{display:block;margin:15px 0 5px}
       attach($('#weather'),out);
     });
     freshLabel();
+    if(window.babyPanel)babyPanel.start(state,open,mock,mockPage);
   }
   function symbol(c){return c===0?'☀️':c<=2?'⛅':c<=48?'☁️':c>=95?'⛈️':(c>=71&&c<=77)||c===85||c===86?'❄️':'🌧️';}
   function listCalendar(limit){
@@ -309,11 +316,11 @@ form label{display:block;margin:15px 0 5px}
   }
   function remember(t){token=t;try{sessionStorage.setItem('family-p4',t);}catch(_){}}
   function init(p,hash,replace){
-    mock=p.mock==='1';theme(p.theme==='light');clock();
+    mock=p.mock==='1';mockMode=mock&&p.mode==='postpartum'?'postpartum':'pregnancy';mockPage=mock?Number(p.page||1):1;theme(p.theme==='light');clock();
     const fragment=new URLSearchParams(hash||'');
     const raw=fragment.get('k')||p.k||'';
-    if(raw||hash||p.api)replace({action:'dashboard',...(mock?{mock:'1'}:{}),theme:p.theme==='light'?'light':'dark'});
-    if(mock){state=mockState();paint();return;}
+    if(raw||hash||p.api)replace({action:'dashboard',...(mock?{mock:'1',mode:mockMode,page:String(mockPage)}:{}),theme:p.theme==='light'?'light':'dark'});
+    if(mock){const example=mockState();example.generatedAt='2030-02-01T14:30:00+09:00';state=window.babyPanel?babyPanel.mock(example,mockMode):example;paint();return;}
     try{token=sessionStorage.getItem('family-p4')||'';}catch(_){}
     if(/^[A-Za-z0-9_-]{32,128}$/.test(raw))remember(raw);
     if(token)loadState();else els.access.hidden=false;
@@ -325,7 +332,7 @@ form label{display:block;margin:15px 0 5px}
     if(p.mock==='1')init(p,location.hash.slice(1),p=>{try{history.replaceState(null,'','?'+new URLSearchParams(p));}catch(_){}});
     else els.status.textContent='Apps Scriptで開いてください';
   }
-  $('#theme').addEventListener('click',()=>theme(document.documentElement.dataset.theme!=='light'));
+  $('#theme').addEventListener('click',()=>{theme(document.documentElement.dataset.theme!=='light');if(window.babyPanel)babyPanel.theme();});
   $('#close').addEventListener('click',()=>els.details.close());
   els.details.addEventListener('close',()=>{selected=null;});
   els.access.addEventListener('submit',e=>{

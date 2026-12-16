@@ -1,0 +1,293 @@
+<style>
+main{touch-action:pan-y}
+.baby-nav{display:flex;gap:6px;margin:0 auto 16px;justify-content:center}
+.baby-nav button{min-width:64px;display:grid;place-items:center;border:0;background:none;padding:0}
+.baby-nav i{width:12px;height:12px;border-radius:30px;background:var(--muted)}.baby-nav [aria-current=true] i{width:34px;background:var(--accent)}
+.baby-hero{position:relative;overflow:hidden;display:grid;align-content:space-between;gap:15px}
+.baby-hero .eyebrow{letter-spacing:.04em}.baby-hero .hero-number{font-size:clamp(66px,8vw,154px);line-height:.9;letter-spacing:-.07em;margin-right:9px}
+.baby-hero .week{font-size:1.35em;font-weight:700}.baby-hero .hero-number,.baby-hero .week b{color:var(--accent)}
+.baby-hero .moon{position:absolute;right:5%;top:6%;color:#f9bb72;opacity:.85;font:clamp(80px,10vw,170px)/1 sans-serif;pointer-events:none}
+.baby-hero .copy{display:block;width:100%;text-align:left;padding:12px 0;border:0;border-top:1px solid var(--rule);border-radius:0;background:none}
+.baby-hero .copy span,.baby-hero .copy small{display:block}.baby-hero .copy span{font-weight:650}.baby-hero .copy small{margin-top:8px;line-height:1.5}
+.baby-hero .elapsed-pair{display:flex;flex-wrap:wrap;gap:16px;padding:9px 0}.baby-hero .elapsed-pair>div{flex:1 1 140px}
+.baby-hero .elapsed-pair strong{font-size:clamp(47px,5.3vw,102px);letter-spacing:-.064em;white-space:nowrap}
+.baby-hero .elapsed-pair strong.caution{color:var(--warn)}.baby-hero .elapsed-pair strong.urgent{color:#ff8586}
+.baby-hero .baby-total{display:flex;border-top:1px solid var(--rule);padding:11px 0;justify-content:space-between;align-items:center}
+.baby-hero .baby-total b{font-size:1.65em}.baby-warn,.baby-stale{color:var(--warn)}
+.baby-view{display:grid;gap:16px}
+.baby-view .panel{padding:18px 23px}.timeline-scale,.baby-track{position:relative;margin-left:7em;margin-right:2em}
+.timeline-scale{height:32px;line-height:30px;font-size:.73em;color:var(--muted)}
+.timeline-scale span{position:absolute;white-space:nowrap;transform:translateX(-50%)}
+.timeline-scale span:last-child{color:var(--accent)}
+.baby-lane{position:relative;height:94px;border-top:1px solid var(--rule);font-size:.86em}
+.baby-lane label{position:absolute;left:0;top:36%;font-weight:650}
+.baby-track{height:100%;background:repeating-linear-gradient(90deg,var(--rule) 0 1px,transparent 1px 12.5%)}
+.baby-track:after{content:"";position:absolute;right:0;border-right:2px solid var(--accent);height:100%;pointer-events:none}
+.baby-track .stamp,.baby-track .sleep-block{position:absolute;top:50%}
+.baby-track .stamp{padding:0;z-index:1;transform:translate(-50%,-50%);border:0;background:none;line-height:1}
+.baby-track .stamp.low{top:76%}.baby-track .stamp.high{top:26%}
+.baby-track .stamp b{display:block;font-size:1.12em}.baby-track .stamp span{display:block;font-size:.65em;margin-top:3px}
+.baby-track .sleep-block{background:var(--wash);height:18px;transform:translateY(-50%);border-radius:7px;font-size:12px;white-space:nowrap}
+.baby-track .sleep-block.partial{border-inline:2px dashed var(--accent)}
+.baby-legend{font-size:.77em;color:var(--muted);margin-top:10px}.baby-title{display:flex;align-items:center;justify-content:space-between;gap:14px}
+.baby-periods{display:flex;gap:5px;margin-left:auto}.baby-periods button[aria-pressed=true]{color:var(--accent);background:var(--wash)}
+.baby-charts,.baby-weights{display:grid;gap:14px;grid-template-columns:repeat(3,minmax(0,1fr))}
+.baby-charts .canvas,.weight-canvas{height:clamp(148px,13vh,245px);min-width:0;position:relative}
+.baby-view h2,.baby-view h3{margin-bottom:8px}.baby-view h3 small{margin-left:.5em}.baby-weights{grid-template-columns:repeat(5,minmax(0,1fr))}
+.baby-weights b{font-size:clamp(35px,3.5vw,68px);letter-spacing:-.046em}.baby-weights .panel:first-child{background:var(--wash);color:var(--accent)}
+.weight-canvas{height:clamp(255px,29vh,410px)}
+.weight-table{border-collapse:collapse;width:100%;text-align:right;font-size:.93em}.weight-table th,.weight-table td{padding:8px 14px;border-bottom:1px solid var(--rule)}
+.weight-table th:first-child,.weight-table td:first-child{text-align:left}
+.weight-table .up{color:var(--accent)}.weight-table .down{color:#ff8586}[data-theme=light] .weight-table .down,[data-theme=light] .baby-hero .elapsed-pair strong.urgent{color:#ae343a}
+@media(max-width:850px){.baby-charts,.baby-weights{grid-template-columns:repeat(2,minmax(0,1fr))}.timeline-scale,.baby-track{margin-left:4.8em;margin-right:1em}.baby-lane{height:90px}.baby-track .stamp{min-width:30px}}
+</style>
+<script>
+'use strict';
+window.babyPanel=(function(){
+  const $=q=>document.querySelector(q), node=(tag,text,cl)=>{const e=document.createElement(tag);if(text!==undefined)e.textContent=text;if(cl)e.className=cl;return e;};
+  const glyph={breast:['🤱','母乳'],formula:['🍼','ミルク'],expressed:['🍼','搾母乳'],pumping:['🫙','搾乳'],pee:['💧','おしっこ'],poop:['💩','うんち'],sleep:['😴','寝る'],wake:['🌞','起きる']};
+  const jst={timeZone:'Asia/Tokyo'}, clock=t=>t?new Intl.DateTimeFormat('ja-JP',{...jst,hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).format(new Date(t)):'—';
+  const date=d=>d?new Intl.DateTimeFormat('ja-JP',{...jst,year:'numeric',month:'long',day:'numeric'}).format(new Date(d+'T12:00:00+09:00')):'';
+  const sign=(n,d=0)=>Number.isFinite(n)?(n>0?'+':'')+n.toFixed(d):'—';
+  const data=(s,n)=>s&&s.sections&&s.sections[n]&&s.sections[n].data;
+  const day=86400000;
+  let input=null,mode='',page=1,span=14,stamp=0,signature='',views=[],finger=null,swiped=false,openFn=null,demo=false;
+  function attach(host,all){while(host.firstChild)host.firstChild.remove();host.append(...all);}
+  function panel(title){const el=node('section',undefined,'panel');if(title)el.append(node('h2',title));return el;}
+  function cards(type,s){
+    const el=$('#baby-hero');
+    const block=[];
+    if(type==='pregnancy'){
+      const p=data(s,'pregnancy');
+      block.push(node('h2','♡ 出産まで'));
+      if(!p){block.push(node('p','出産予定日または最終月経開始日を設定すると、週数を表示します。'));attach(el,block);return;}
+      block.push(node('span','☾','moon'));
+      if(p.overdue)block.push(node('h3','予定日を過ぎました'));
+      else {const count=node('div');count.append(node('span','あと '),node('strong',String(p.daysToDue),'hero-number'),node('span',' 日'));block.push(count);}
+      block.push(node('p','出産予定日　'+date(p.dueDate)));
+      block.push(node('strong',p.gestationWeeks+'週'+p.gestationDays+'日　妊娠'+p.gestationMonth+'ヶ月','week'));
+      for(const [k,title] of [['growth','今週の赤ちゃんの成長'],['advice','今週のアドバイス']]){
+        const btn=node('button',undefined,'copy');
+        btn.append(node('span',title+'　›'),node('small',p.content.current&&p.content.current[k]||p.content.message));
+        btn.addEventListener('click',()=>pregDetails(p));block.push(btn);
+      }
+    }else if(type==='postpartum'){
+      const b=data(s,'baby');
+      block.push(node('h2','♧ 赤ちゃん'));
+      if(!b){block.push(node('p','記録待ち'));attach(el,block);return;}
+      const freshness=s.sections.baby.status==='stale'&&s.sections.baby.updatedAt;
+      if(freshness){
+        const note=node('p','⚠　更新されていません','baby-stale');note.dataset.ago=freshness;block.push(note);
+      }
+      if(b.message)block.push(node('p',b.message,b.message==='記録待ち'?'muted':'baby-warn'));
+      if(b.warning)block.push(node('p','⚠　6時間以上、記録を更新できていません。','baby-warn'));
+      if(Number.isFinite(b.feedExpiresInDays)&&b.feedExpiresInDays<=7)block.push(node('p',b.feedExpiresInDays<0?'⚠　設定したフィード期限を過ぎています。':'⚠　フィード期限まであと'+b.feedExpiresInDays+'日','baby-warn'));
+      const pair=node('div',undefined,'elapsed-pair');
+      for(const [k,at,w] of [['授乳',b.lastFeedingAt,b.thresholds.feeding],['おむつ',b.lastDiaperAt,b.thresholds.diaper]]){
+        const box=node('div');box.append(node('small','前回の'+k+'から'));
+        const e=node('strong','—'); if(at){e.dataset.elapsed=at;e.dataset.threshold=w;}
+        const v=node('div');v.append(e,node('span',' 時間'));box.append(v,node('small','前回　'+clock(at)));pair.append(box);
+      }
+      block.push(pair,node('small',b.last24h.complete?'過去24時間':'過去24時間・取得できた記録のみ'));
+      for(const [label,key,unit,caption] of [['授乳','feeding','回',''],['おむつ','diaper','回','おしっこ '+b.last24h.pee+'・うんち '+b.last24h.poop],['ミルク','milkMl','ml','']]){
+        const div=node('div',undefined,'baby-total');div.append(node('span',label),node('small',caption),
+          node('b',Number.isFinite(b.last24h[key])&&(!b.message||b.last24h.complete||b.timeline24h.length)?b.last24h[key]+' '+unit:'—'));block.push(div);
+      }
+    }
+    attach(el,block);
+  }
+  function pregDetails(p){
+    const body=[];
+    for(const [label,c] of [['前の週',p.content.previous],['今週',p.content.current],['次の週',p.content.next]]){
+      const div=node('section',undefined,'device');
+      div.append(node('h3',label+(c?'　'+c.week+(c.week==='超過'?'':'週'):'')));
+      if(c){if(c.growth)div.append(node('p',c.growth));if(c.advice)div.append(node('p',c.advice));if(c.source)div.append(node('small',c.source));}
+      else div.append(node('p','内容は準備中です'));
+      body.push(div);
+    }
+    openFn('成長とアドバイス',body);
+  }
+  function destroy(){views.forEach(c=>c.destroy());views=[];}
+  function getCharts(){return typeof Chart!=='undefined';}
+  function colors(){const s=getComputedStyle(document.documentElement);return Object.fromEntries(['accent','sky','ink','muted','rule','warn','wash'].map(c=>[c,s.getPropertyValue('--'+c).trim()]));}
+  function plot(canvas,type,labels,datasets,stacked,labelFmt){
+    if(!getCharts())return;
+    const c=colors();
+    views.push(new Chart(canvas,{type,data:{labels,datasets},options:{responsive:true,maintainAspectRatio:false,animation:false,
+      interaction:{mode:'index',intersect:false},plugins:{legend:{display:datasets.length>1,labels:{color:c.ink,boxWidth:12}},tooltip:{callbacks:labelFmt?{label:labelFmt}:{}}},
+      scales:{x:{stacked,grid:{display:false},ticks:{color:c.muted,maxTicksLimit:8}},y:{stacked,beginAtZero:type!=='line',ticks:{color:c.muted},grid:{color:c.rule}}}}}));
+  }
+  function timeline(b,now){
+    const box=panel('赤ちゃんの1日'), axis=node('div',undefined,'timeline-scale'),begin=now-day;
+    const pos=t=>Math.min(100,Math.max(0,(t-begin)/day*100))+'%';
+    for(let i=0;i<=8;i++){const t=begin+i*3*3600000,e=node('span',i===8?'いま':clock(t));e.style.left=pos(t);axis.append(e);}
+    box.append(axis);
+    const defs=[['睡眠',['sleep','wake']],['授乳',['breast','formula','expressed','pumping']],['おむつ',['pee','poop']]];
+    for(const [name,keys] of defs){
+      const row=node('div',undefined,'baby-lane'), rail=node('div',undefined,'baby-track');
+      const records=b.timeline24h.filter(r=>keys.includes(r.kind)&&Date.parse(r.time)>=begin&&Date.parse(r.time)<=now);
+      row.append(node('label',name+' '+records.filter(r=>!['wake','pumping'].includes(r.kind)).length+'回'),rail);
+      if(name==='睡眠'){
+        let asleep=null;
+        const band=(a,z,partial)=>{const s=node('div',partial?'要確認':'','sleep-block'+(partial?' partial':''));s.style.left=pos(a);s.style.width=(Math.max(0,z-a)/day*100)+'%';rail.append(s);};
+        for(const r of records){const t=Date.parse(r.time);
+          if(r.kind==='sleep'){if(asleep!==null)band(asleep,t,true);asleep=t;}
+          else {band(asleep===null?begin:asleep,t,asleep===null);asleep=null;}
+        }
+        if(asleep!==null)band(asleep,now,true);
+      }
+      let last=-Infinity, lane=0;
+      for(const [i,r] of records.entries()){
+        const t=Date.parse(r.time), next=records[i+1]&&Date.parse(records[i+1].time);
+        lane=t-last<65*60000?(lane===1?2:1):next&&next-t<65*60000?1:0;
+        const b=node('button',undefined,'stamp'+(lane===1?' high':lane===2?' low':''));
+        b.style.left=pos(t);b.append(node('b',glyph[r.kind][0]),node('span',clock(r.time)));
+        b.setAttribute('aria-label',glyph[r.kind][1]+' '+clock(r.time));
+        b.addEventListener('click',()=>openFn(glyph[r.kind][0]+' '+glyph[r.kind][1],[
+          node('p',clock(r.time)+(Number.isFinite(r.amountMl)?'　'+r.amountMl+' ml':'')+(Number.isFinite(r.minutes)?'　'+r.minutes.toFixed(1)+' 分':''))]));
+        rail.append(b);last=t;
+      }
+      box.append(row);
+    }
+    box.append(node('p',Object.values(glyph).map(x=>x.join(' ')).join('　'),'baby-legend'));
+    if(!b.last24h.complete)box.append(node('small','欠けている時間帯があります。'));
+    return box;
+  }
+  function graphs(b,s,now){
+    const area=$('#baby-extra'), t=node('div',undefined,'baby-title'), btns=node('div',undefined,'baby-periods');
+    t.append(node('h2','日ごとの推移'),node('small',b.coverageDays+'日分のデータを蓄積済み'),btns);
+    for(const n of [7,14,28]){
+      const btn=node('button',n+'日');btn.setAttribute('aria-pressed',String(span===n));btn.addEventListener('click',()=>{span=n;render(true);});btns.append(btn);
+    }
+    const charts=node('div',undefined,'baby-charts'), hint=panel('次の授乳の目安');
+    hint.append(node('strong',b.nextFeedingHint?clock(b.nextFeedingHint.time):'—'),
+      node('p',b.nextFeedingHint?b.nextFeedingHint.basis+'（'+b.nextFeedingHint.minutes+'分）':'記録が蓄積されると目安を表示します。','muted'));
+    const note=data(s,'aiNote');if(note&&note.text)hint.append(node('p',note.text),node('small','記録の傾向であり、診断ではありません。'));
+    const all=[
+      ['ミルク量','ml',[['ミルク','milkMl','accent'],['搾母乳','expressedMl','sky']]],
+      ['母乳時間','分',[['左','leftMinutes','accent'],['右','rightMinutes','sky']]],
+      ['授乳回数','回',[['母乳','breastFeeds','accent'],['ミルク','formulaFeeds','sky'],['搾母乳','expressedFeeds','warn']]],
+      ['おむつ回数','回',[['おしっこ','pee','sky'],['うんち','poop','warn']]],
+      ['授乳の最長間隔','時間',[['最長間隔','longestFeedingMinutes','accent']]]
+    ];
+    const canvas=all.map(([name,unit])=>{
+      const box=panel();const h=node('h3',name);h.append(node('small',unit));box.append(h);
+      const d=node('div',undefined,'canvas'), c=node('canvas');c.setAttribute('aria-label',name);d.append(c);box.append(d);charts.append(box);return c;
+    });
+    charts.append(hint);attach(area,[timeline(b,now),t,charts]);
+    const byDate=new Map(b.daily.map(d=>[d.date,d]));
+    const dates=Array.from({length:span},(_,i)=>new Date(now+9*3600000-(span-1-i)*day).toISOString().slice(0,10));
+    const c=colors();
+    for(let i=0;i<all.length;i++){
+      plot(canvas[i],'bar',dates.map(d=>d.slice(5).replace('-','/')),all[i][2].map(([label,k,color])=>({
+        label, data:dates.map(d=>{const v=byDate.get(d)&&byDate.get(d)[k];return Number.isFinite(v)?k==='longestFeedingMinutes'?v/60:v:null;}),
+        backgroundColor:c[color],borderRadius:4,maxBarThickness:40
+      })),i!==4,ctx=>ctx.dataset.label+' '+(Math.round(ctx.parsed.y*10)/10)+' '+all[i][1]);
+    }
+  }
+  function weight(b){
+    const area=$('#baby-extra'), m=b.weight||{}, tiles=node('div',undefined,'baby-weights');
+    for(const [k,v,u] of [['最新の体重',Number.isFinite(m.kg)?Math.round(m.kg*1000).toLocaleString('ja-JP'):'—','g'],['出生時から',sign(m.changeFromBirthG),'g'],
+      ['出生時からの平均',sign(m.fromBirthGPerDay,1),'g/日'],['最低体重から',sign(m.fromMinimumGPerDay,1),'g/日'],['前回の測定から',sign(m.fromPreviousGPerDay,1),'g/日']]){
+      const el=panel();el.append(node('small',k));const d=node('div');d.append(node('b',v),node('span',' '+u));el.append(d);tiles.append(el);
+    }
+    const track=panel('体重の推移（g）'), chart=node('div',undefined,'weight-canvas'), canvas=node('canvas');
+    canvas.setAttribute('aria-label','体重の推移');chart.append(canvas);track.append(chart);
+    const hist=panel('測定記録'), table=node('table',undefined,'weight-table'), head=node('thead'), header=node('tr'), body=node('tbody');
+    for(const n of ['測定日','体重','前回比','1日あたり'])header.append(node('th',n));head.append(header);table.append(head,body);
+    for(const w of b.weights.slice().reverse()){
+      const row=node('tr'), delta=w.deltaG>0?'up':w.deltaG<0?'down':'';
+      row.append(node('td',w.date.slice(5).replace('-','/')+(w.birth?'（出生時）':'')),node('td',Math.round(w.kg*1000).toLocaleString('ja-JP')+' g'),
+        node('td',Number.isFinite(w.deltaG)?sign(w.deltaG)+' g':'—',delta),node('td',Number.isFinite(w.gPerDay)?sign(w.gPerDay,1)+' g/日':'—',delta));body.append(row);
+    }
+    hist.append(table);
+    if(!b.weights.length)track.append(node('p','体重の記録待ち'));
+    attach(area,[tiles,track,hist]);
+    const c=colors();
+    plot(canvas,'line',b.weights.map(w=>w.date.slice(5).replace('-','/')),[{
+      label:'体重',data:b.weights.map(w=>Math.round(w.kg*1000)),borderColor:c.accent,backgroundColor:c.wash,fill:true,tension:.24,pointRadius:5
+    }],false,ctx=>ctx.parsed.y+' g');
+  }
+  function navigate(n){
+    if(mode!=='postpartum'||n<1||n>3||n===page)return;
+    const dialog=$('#details');if(dialog.open)dialog.close();
+    page=n;stamp=Date.now();render(true);
+  }
+  function render(force){
+    if(!input)return;
+    const b=data(input,'baby');
+    const snapshot=JSON.stringify([page,span,mode,data(input,'pregnancy'),b,input.sections.baby&&input.sections.baby.status,document.documentElement.dataset.theme]);
+    if(!force&&signature===snapshot)return;
+    signature=snapshot;destroy();
+    $('#family-home').hidden=page!==1;$('#baby-extra').hidden=page===1;
+    const nav=$('#baby-nav');nav.hidden=mode!=='postpartum';
+    if(mode==='postpartum'){
+      const buttons=[1,2,3].map((n,i)=>{
+        const btn=node('button');btn.append(node('i'));btn.setAttribute('aria-label',['今日','赤ちゃんの1日と推移','体重'][i]);
+        btn.setAttribute('aria-current',String(n===page));btn.addEventListener('click',()=>navigate(n));return btn;
+      });attach(nav,buttons);
+    }else attach(nav,[]);
+    if(page===1)cards(mode,input);
+    else if(!b)attach($('#baby-extra'),[panel('記録待ち')]);
+    else if(page===2)graphs(b,input,Date.parse(input.generatedAt)||Date.now());
+    else weight(b);
+    tick(demo?Date.parse(input.generatedAt):Date.now());
+  }
+  function start(s,cb,m,initial){
+    openFn=cb; demo=m;input=s;
+    const next=s.babyMode||'pregnancy';
+    if(next!==mode){mode=next;page=next==='postpartum'&&initial>=2&&initial<=3?initial:1;}
+    if(!stamp)stamp=Date.now(); render(false);
+  }
+  function tick(now){
+    if(page!==1&&Date.now()-stamp>=60000)navigate(1);
+    for(const e of document.querySelectorAll('[data-elapsed]')){
+      const mins=Math.max(0,Math.floor((now-Date.parse(e.dataset.elapsed))/60000)), threshold=Number(e.dataset.threshold);
+      const val=(mins/60).toFixed(1);if(e.textContent!==val)e.textContent=val;
+      e.className=mins>=threshold+60?'urgent':mins>=threshold?'caution':'';
+      const parent=e.parentElement;if(parent)parent.setAttribute('aria-label',val+'時間'+(mins>=threshold?'、注意':''));
+    }
+    for(const e of document.querySelectorAll('[data-ago]')){
+      e.textContent='⚠ '+Math.max(0,Math.floor((now-Date.parse(e.dataset.ago))/60000))+'分前の情報';
+    }
+  }
+  function mock(base,phase){
+    const s={...base,babyMode:phase,sections:{...base.sections}};
+    const now=Date.parse(s.generatedAt), iso=h=>new Date(now-h*3600000).toISOString();
+    if(phase==='pregnancy'){
+      const p={dueDate:'2030-05-01',daysToDue:89,gestationWeeks:27,gestationDays:2,gestationMonth:7,overdue:false,
+        content:{current:{week:'27',growth:'(仮)この文章は仮のものです。画面表示のための見本です。',advice:'(仮)この文章は仮のものです。家族の予定を書き留める見本です。'},
+          previous:null,next:null,message:'今週の内容は準備中です'}};
+      s.sections.pregnancy={status:'ok',updatedAt:s.generatedAt,data:p};
+    }else {
+      const daily=Array.from({length:14},(_,i)=>({
+        date:new Date(now+9*3600000-(13-i)*day).toISOString().slice(0,10),status:'full',milkMl:150+(i%5)*14,expressedMl:30+(i%3)*9,
+        leftMinutes:38+i,rightMinutes:44-i%7,breastFeeds:5+i%4,formulaFeeds:2+i%2,expressedFeeds:1,pee:6+i%5,poop:4+i%3,longestFeedingMinutes:130+(i%5)*13}));
+      const weights=[2.532,2.415,2.517,2.613,2.729,2.778].map((kg,i,a)=>({date:new Date(now-(5-i)*3*day).toISOString().slice(0,10),kg,deltaG:i?Math.round((kg-a[i-1])*1000):null,gPerDay:i?Math.round((kg-a[i-1])*10000/3)/10:null}));
+      const timeline24h=[[22,'sleep'],[21,'wake'],[19,'breast',null,14],[16,'pee'],[15,'sleep'],[13,'wake'],[12,'formula',68],[11,'poop'],[9,'expressed',36],[8,'sleep'],[6,'wake'],[4,'formula',52],[3,'pee'],[1,'breast',null,18]].map(([h,kind,amountMl,minutes])=>({time:iso(h),kind,amountMl,minutes}));
+      s.sections.baby={status:'ok',updatedAt:s.generatedAt,data:{thresholds:{feeding:180,diaper:240},lastFeedingAt:iso(1),lastDiaperAt:iso(3),message:'',
+        last24h:{complete:true,feeding:13,diaper:15,pee:9,poop:6,milkMl:200},daily,weights,timeline24h,coverageDays:14,
+        weight:{kg:2.778,changeFromBirthG:246,fromBirthGPerDay:16.4,fromMinimumGPerDay:30.3,fromPreviousGPerDay:16.3},
+        nextFeedingHint:{time:iso(-1.5),basis:'直近7日の授乳間隔の中央値',minutes:150}}};
+    }
+    return s;
+  }
+  document.addEventListener('pointerdown',e=>{
+    stamp=Date.now(); finger=mode==='postpartum'&&!$('#details').open&&e.target.closest('main')?{x:e.clientX,y:e.clientY}:null;
+  });
+  document.addEventListener('pointerup',e=>{
+    if(!finger)return;const dx=e.clientX-finger.x,dy=e.clientY-finger.y;finger=null;
+    if(Math.abs(dx)>Math.max(40,innerWidth*.045)&&Math.abs(dx)>Math.abs(dy)*1.5){
+      swiped=true;setTimeout(()=>{swiped=false;},420);navigate(page+(dx<0?1:-1));
+    }
+  });
+  document.addEventListener('pointercancel',()=>{finger=null;});
+  document.addEventListener('click',e=>{if(swiped){e.stopImmediatePropagation();e.preventDefault();}},true);
+  document.addEventListener('keydown',e=>{
+    stamp=Date.now();
+    if(!$('#details').open&&e.key==='ArrowLeft')navigate(page-1);
+    if(!$('#details').open&&e.key==='ArrowRight')navigate(page+1);
+  });
+  return {start,tick,mock,theme:()=>render(true)};
+})();
+</script>

@@ -31,7 +31,7 @@ function fixture(){
     CacheService:{getScriptCache:()=>({get:k=>cache.has(k)&&cache.get(k)[1]>gas.now?cache.get(k)[0]:null,put:(k,v,s)=>cache.set(k,[v,gas.now+s*1000])})},
     Utilities:{computeDigest:(_,v)=>createHash('sha256').update(v).digest(),DigestAlgorithm:{SHA_256:'sha256'},base64EncodeWebSafe:v=>v.toString('base64url'),newBlob:v=>({getBytes:()=>Buffer.from(v)})},
     ContentService:{MimeType:{JSON:1},createTextOutput:s=>({setMimeType:()=>s})},
-    HtmlService:{createHtmlOutputFromFile:(s)=>({file:s,setTitle(){return this;},addMetaTag(){return this;}})},
+    HtmlService:{createTemplateFromFile:(s)=>({evaluate:()=>({file:s,setTitle(){return this;},addMetaTag(){return this;}})})},
     SpreadsheetApp:{openById:()=>({getSheetByName:n=>n==='config'?{getLastRow:()=>2,getRange:startRow=>({getDisplayValues:()=>startRow===1?[['キー','値']]:[['remo_rooms',gas.roomSettings]]})}:null})},
     UrlFetchApp:{fetch:(url,opts)=>{
       assert.equal(opts.headers.Authorization,'Bearer '+bearer);

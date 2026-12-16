@@ -11,7 +11,7 @@ function doGet(e) {
   const k = Array.isArray(p.k) && p.k.length === 1 ? p.k[0] : '';
   const action = Array.isArray(p.action) && p.action.length === 1 ? p.action[0] : '';
   try {
-    if(action==='dashboard')return HtmlService.createHtmlOutputFromFile('Dashboard')
+    if(action==='dashboard')return HtmlService.createTemplateFromFile('Dashboard').evaluate()
       .setTitle('家族のいちにち').addMetaTag('viewport','width=device-width, initial-scale=1');
     const props=PropertiesService.getScriptProperties();
     if (!authorized_(k,props.getProperty('API_SHARED_TOKEN'))) return json_({error:'unauthorized'});
@@ -19,6 +19,9 @@ function doGet(e) {
     return json_(state_(Date.now(),props));
   } catch (_) {return json_({error:'temporarily_unavailable'});}
 }
+// Apps Script内に同梱した固定ファイルのみ。入力されたファイル名は使わない。
+function includeBabyView_() {return HtmlService.createHtmlOutputFromFile('BabyView').getContent();}
+function includeCharts_() {return HtmlService.createHtmlOutputFromFile('ChartLib').getContent();}
 function doPost(e) {return json_(remoPost_(e));}
 function json_(data) {return ContentService.createTextOutput(JSON.stringify(data)).setMimeType(ContentService.MimeType.JSON);}
 function authorized_(provided,saved) {
@@ -89,7 +92,15 @@ function state_(now,props) {
     out.room={status:'error',updatedAt:null,data:null};
     out.remo={status:'error',updatedAt:null,data:null};
   }
-  return {generatedAt:new Date(now).toISOString(),sections:out};
+  // フィードの失敗で天気・家電などを空にしない。
+  let babyMode='pregnancy';
+  try{
+    const child=babySections_(now,props);
+    babyMode=child.babyMode;
+    if(child.baby)out.baby=child.baby;
+    if(child.pregnancy)out.pregnancy=child.pregnancy;
+  }catch(_){out.pregnancy={status:'error',updatedAt:null,data:null};}
+  return {generatedAt:new Date(now).toISOString(),babyMode,sections:out};
 }
 function cached_(item,cache,props,now) {
   const parse=raw=>{
@@ -103,7 +114,7 @@ function cached_(item,cache,props,now) {
   return {record,failed,fresh:failed||Boolean(record&&record.key===item.key&&now-record.at<item.ttl*1000)};
 }
 
-// 1分ごとのトリガーに2分間のゲートをかける。フェーズ2のtickは外部取得を行わない。
+// 1分ごとのトリガーに2分間のゲートをかける。この枠の中で、必要なフェーズだけを実行する。
 function installTickTrigger() {
   const lock=LockService.getScriptLock();
   lock.waitLock(10000);
@@ -118,7 +129,10 @@ function installTickTrigger() {
 function tick() {
   const lock=LockService.getScriptLock();
   if(!lock.tryLock(100))return;
-  try {claimTick_(PropertiesService.getScriptProperties(),Date.now());}
+  try {
+    const props=PropertiesService.getScriptProperties(),now=Date.now();
+    if(claimTick_(props,now))try{babyArchiveTick_(props,now);}catch(_){}
+  }
   finally {lock.releaseLock();}
 }
 function claimTick_(props,now) {
