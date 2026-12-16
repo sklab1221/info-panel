@@ -78,6 +78,9 @@ function state_(now,props) {
     out[name]=r?{status:result.failed||r.key!==work[name].key||now-r.at>work[name].ttl*2000?'stale':'ok',updatedAt:new Date(r.at).toISOString(),data:r.data}
       :{status:'error',updatedAt:null,data:null};
   }
+  // ごみ出しの障害を既存の天気・予定へ波及させない。
+  try {out.trash=trashResponse_(now,props);}
+  catch (_) {out.trash={status:'error',updatedAt:null,data:{now:null,next:null,upcoming:[],notices:[],message:'市のデータ未設定'}};}
   return {generatedAt:new Date(now).toISOString(),sections:out};
 }
 function cached_(item,cache,props,now) {
