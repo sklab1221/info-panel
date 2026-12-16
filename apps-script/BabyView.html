@@ -162,7 +162,7 @@ window.babyPanel=(function(){
     const charts=node('div',undefined,'baby-charts'), hint=panel('次の授乳の目安');
     hint.append(node('strong',b.nextFeedingHint?clock(b.nextFeedingHint.time):'—'),
       node('p',b.nextFeedingHint?b.nextFeedingHint.basis+'（'+b.nextFeedingHint.minutes+'分）':'記録が蓄積されると目安を表示します。','muted'));
-    const note=data(s,'aiNote');if(note&&note.text)hint.append(node('p',note.text),node('small','記録の傾向であり、診断ではありません。'));
+    const note=aiNoteView(s,now);if(note)hint.append(note);
     const all=[
       ['ミルク量','ml',[['ミルク','milkMl','accent'],['搾母乳','expressedMl','sky']]],
       ['母乳時間','分',[['左','leftMinutes','accent'],['右','rightMinutes','sky']]],
@@ -216,7 +216,7 @@ window.babyPanel=(function(){
   function render(force){
     if(!input)return;
     const b=data(input,'baby');
-    const snapshot=JSON.stringify([page,span,mode,data(input,'pregnancy'),b,input.sections.baby&&input.sections.baby.status,document.documentElement.dataset.theme]);
+    const snapshot=JSON.stringify([page,span,mode,data(input,'pregnancy'),b,page===2?data(input,'aiNote'):null,input.sections.baby&&input.sections.baby.status,document.documentElement.dataset.theme]);
     if(!force&&signature===snapshot)return;
     signature=snapshot;destroy();
     $('#family-home').hidden=page!==1;$('#baby-extra').hidden=page===1;
@@ -228,7 +228,12 @@ window.babyPanel=(function(){
       });attach(nav,buttons);
     }else attach(nav,[]);
     if(page===1)cards(mode,input);
-    else if(!b)attach($('#baby-extra'),[panel('記録待ち')]);
+    else if(!b){
+      const placeholder=panel('記録待ち');
+      const note=page===2?aiNoteView(input,demo?Date.parse(input.generatedAt):Date.now()):null;
+      if(note)placeholder.append(note);
+      attach($('#baby-extra'),[placeholder]);
+    }
     else if(page===2)graphs(b,input,Date.parse(input.generatedAt)||Date.now());
     else weight(b);
     tick(demo?Date.parse(input.generatedAt):Date.now());
@@ -239,7 +244,19 @@ window.babyPanel=(function(){
     if(next!==mode){mode=next;page=next==='postpartum'&&initial>=2&&initial<=3?initial:1;}
     if(!stamp)stamp=Date.now(); render(false);
   }
+  function aiNoteView(s,now){
+    const note=data(s,'aiNote');
+    if(note&&note.text&&(demo||aiNoteFresh(note.updatedAt,now))){
+      const item=node('div');
+      if(!demo)item.dataset.aiNoteAt=note.updatedAt;
+      item.append(node('h3','AIの所見'),node('p',note.text),node('small','記録の傾向であり、診断ではありません。'));
+      return item;
+    }
+    return null;
+  }
+  function aiNoteFresh(value,now){const t=Date.parse(value);return Number.isFinite(t)&&t<=now&&now-t<=48*3600000;}
   function tick(now){
+    for(const e of document.querySelectorAll('[data-ai-note-at]'))if(!aiNoteFresh(e.dataset.aiNoteAt,now))e.remove();
     if(page!==1&&Date.now()-stamp>=60000)navigate(1);
     for(const e of document.querySelectorAll('[data-elapsed]')){
       const mins=Math.max(0,Math.floor((now-Date.parse(e.dataset.elapsed))/60000)), threshold=Number(e.dataset.threshold);

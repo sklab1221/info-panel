@@ -128,6 +128,10 @@ function state_(now,props) {
     if(child.baby)out.baby=child.baby;
     if(child.pregnancy)out.pregnancy=child.pregnancy;
   }catch(_){out.pregnancy={status:'error',updatedAt:null,data:null};}
+  if(babyMode==='postpartum')try{
+    const aiNote=aiNoteSection_(now,props);
+    if(aiNote)out.aiNote=aiNote;
+  }catch(_){} // 所見が読めなくても、他のセクションはそのまま表示する。
   return {generatedAt:new Date(now).toISOString(),babyMode,sections:out};
 }
 function cached_(item,cache,props,now) {
