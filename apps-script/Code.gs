@@ -11,13 +11,15 @@ function doGet(e) {
   const k = Array.isArray(p.k) && p.k.length === 1 ? p.k[0] : '';
   const action = Array.isArray(p.action) && p.action.length === 1 ? p.action[0] : '';
   try {
+    if(action==='dashboard')return HtmlService.createHtmlOutputFromFile('Dashboard')
+      .setTitle('家族のいちにち').addMetaTag('viewport','width=device-width, initial-scale=1');
     const props=PropertiesService.getScriptProperties();
     if (!authorized_(k,props.getProperty('API_SHARED_TOKEN'))) return json_({error:'unauthorized'});
     if(action!=='state') return json_({error:'unsupported_action'});
     return json_(state_(Date.now(),props));
   } catch (_) {return json_({error:'temporarily_unavailable'});}
 }
-function doPost() {return json_({error:'unsupported_action'});}
+function doPost(e) {return json_(remoPost_(e));}
 function json_(data) {return ContentService.createTextOutput(JSON.stringify(data)).setMimeType(ContentService.MimeType.JSON);}
 function authorized_(provided,saved) {
   const valid=v=>typeof v==='string' && /^[A-Za-z0-9_-]{32,128}$/.test(v);
@@ -81,6 +83,12 @@ function state_(now,props) {
   // ごみ出しの障害を既存の天気・予定へ波及させない。
   try {out.trash=trashResponse_(now,props);}
   catch (_) {out.trash={status:'error',updatedAt:null,data:{now:null,next:null,upcoming:[],notices:[],message:'市のデータ未設定'}};}
+  // 家電の障害は以前のセクションの更新に影響させない。
+  try {Object.assign(out,remoSections_(props,now));}
+  catch (_) {
+    out.room={status:'error',updatedAt:null,data:null};
+    out.remo={status:'error',updatedAt:null,data:null};
+  }
   return {generatedAt:new Date(now).toISOString(),sections:out};
 }
 function cached_(item,cache,props,now) {
