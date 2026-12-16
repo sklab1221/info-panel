@@ -4,20 +4,22 @@ const src=readFileSync(join(__dirname,'../switchbot-standalone/Code.gs'),'utf8')
 const id='001122AABBCC',key='k'.repeat(40);
 function rig(script={},replies=[]){
   const props=new Map(Object.entries({SWITCHBOT_TOKEN:'mock-token',SWITCHBOT_SECRET:'mock-secret',SWITCHBOT_PLUG_DEVICE_ID:id,SWITCHBOT_PLUG_API_TOKEN:key,...script}));
-  const calls=[];let seq=0;
+  const calls=[], sleeps=[];let seq=0,time=1797380000000;
   const C=vm.createContext({
+    Date:class extends Date{static now(){return time;}},
     ContentService:{MimeType:{JSON:'json'},createTextOutput:s=>({setMimeType:()=>JSON.parse(s)})},
     PropertiesService:{getScriptProperties:()=>({getProperty:k=>props.get(k)??null,setProperty:(k,v)=>props.set(k,v),deleteProperty:k=>props.delete(k)})},
     LockService:{getScriptLock:()=>({tryLock:()=>true,releaseLock(){}})},
-    Utilities:{Charset:{UTF_8:'UTF-8'},getUuid:()=>String(++seq),base64Encode:b=>b.toString('base64'),computeHmacSha256Signature:(s,k)=>createHmac('sha256',k).update(s).digest()},
+    Utilities:{sleep:ms=>{sleeps.push(ms);time+=ms;},Charset:{UTF_8:'UTF-8'},getUuid:()=>String(++seq),base64Encode:b=>b.toString('base64'),computeHmacSha256Signature:(s,k)=>createHmac('sha256',k).update(s).digest()},
     UrlFetchApp:{fetch:(url,o)=>{
       calls.push([url,o]);const r=replies.shift();
+      if(r&&r.latency)time+=r.latency;
       if(r instanceof Error)throw r;
       return {getResponseCode:()=>200,getContentText:()=>JSON.stringify({statusCode:100,body:r})};
     }}
   });
   vm.runInContext(src,C);
-  return {props,calls,C,post:(p,q='',type='text/plain')=>C.doPost({queryString:q,postData:{type,contents:JSON.stringify(p)}})};
+  return {props,calls,sleeps,C,post:(p,q='',type='text/plain')=>C.doPost({queryString:q,postData:{type,contents:JSON.stringify(p)}})};
 }
 const status=power=>({deviceType:'Plug Mini (JP)',deviceId:id,power});
 test('GET、無認証、クエリ、追加項目、大きな本文はプラグに到達しない',()=>{
@@ -49,4 +51,28 @@ test('エディタでプラグ型と完全一致名を1件だけ登録し、電�
   assert.equal(r.calls[0][0],'https://api.switch-bot.com/v1.1/devices');
   assert.throws(()=>r.C.bindPlugByExactName(),/device_already_bound/);
   assert.equal(r.calls.length,1);
+});
+
+test('ONとOFFの両方向で、受付直後の旧状態から追跡し、命令は1回だけ',()=>{
+  for(const [wanted,before] of [['off','on'],['on','off']]){
+    const r=rig({SWITCHBOT_PLUG_COMMANDS_ENABLED:'true'},
+      [status(before),{},status(before),status(before),status(wanted)]);
+    assert.deepEqual(r.post({action:'plug',k:key,state:wanted}),{ok:true,state:wanted,commandSent:true});
+    assert.deepEqual(r.sleeps,[1500,2000]);
+    assert.deepEqual(r.calls.map(x=>x[1].method),['get','post','get','get','get']);
+  }
+});
+test('永続不一致と読取不能では保留。通信遅延でも追加命令を出さない',()=>{
+  const inbound={SWITCHBOT_PLUG_COMMANDS_ENABLED:'true'};
+  let r=rig(inbound,[status('on'),{},...Array(4).fill(status('on'))]);
+  assert.deepEqual(r.post({action:'plug',k:key,state:'off'}),{ok:false,error:'plug_state_unconfirmed',outcome:'unconfirmed',state:'on'});
+  assert.deepEqual(r.sleeps,[1500,2000,2000]);
+  assert.equal(r.calls.filter(x=>x[1].method==='post').length,1);
+  r=rig(inbound,[status('off'),{},{...status('off'),latency:6000}]);
+  assert.equal(r.post({action:'plug',k:key,state:'on'}).outcome,'unconfirmed');
+  assert.equal(r.calls.length,3);
+  r=rig(inbound,[status('off'),{},...Array(4).fill(new Error('読み取り不能'))]);
+  const result=r.post({action:'plug',k:key,state:'on'});
+  assert.equal(result.error,'plug_state_unconfirmed');assert.equal(result.state,null);
+  assert.equal(r.calls.filter(x=>x[1].method==='post').length,1);
 });

@@ -86,6 +86,22 @@ function plugObserved_(cfg) {
   if(state!=='on'&&state!=='off')return {error:'switchbot_power_unknown'};
   return {state};
 }
+// 受付後に電源状態の反映を待つ。遅い応答で過ぎた確認枠は飛ばす。
+function plugConfirm_(cfg,wanted){
+  const start=Date.now(), delays=[0,1500,3500,5500], end=5700;
+  let last={};
+  for(const delay of delays){
+    const elapsed=Date.now()-start, wait=delay-elapsed;
+    if(elapsed>=end)break;
+    if(delay&&wait<0&&delay!==delays[delays.length-1])continue;
+    if(wait>0)Utilities.sleep(wait);
+    if(Date.now()-start>=end)break;
+    last=plugObserved_(cfg);
+    if(last.state===wanted||['switchbot_auth_or_quota','switchbot_rate_limited',
+      'switchbot_device_not_found','switchbot_unexpected_device'].includes(last.error))break;
+  }
+  return last;
+}
 function plugRun_(request,props) {
   const fail=(error,extra)=>Object.assign({ok:false,error},extra||{});
   if(!authorized_(request.k,props.getProperty('SWITCHBOT_PLUG_API_TOKEN')))return fail('unauthorized');
@@ -109,9 +125,9 @@ function plugRun_(request,props) {
     if(before.error)return fail(before.error);
     if(before.state===state)return {ok:true,state,commandSent:false};
     // 送信前に時刻を永続化。タイムアウトや終了後に同じ操作をすぐ送り直さない。
-    props.setProperty(PLUG.last,String(now));
+    props.setProperty(PLUG.last,String(Date.now()));
     const command=plugCall_(cfg,true,state);
-    const after=plugObserved_(cfg);
+    const after=command.error?plugObserved_(cfg):plugConfirm_(cfg,state);
     if(command.error)return fail(command.error,{outcome:'unconfirmed',state:after.state||null});
     if(after.error||after.state!==state)
       return fail('plug_state_unconfirmed',{outcome:'unconfirmed',state:after.state||null});
