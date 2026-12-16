@@ -46,3 +46,16 @@ test('所見UIはプレーンテキストだけで描画し、期限外を除く
   assert.equal(item.children[2].textContent,'記録の傾向であり、診断ではありません。');
   assert.equal(c.window.babyPanel.aiNoteView({sections:{aiNote:{data:{text,updatedAt:stamp}}}},now+1),null);
 });
+
+test('ダッシュボードのmockは産後のみ所見を生成し、妊娠時は引き継がない',()=>{
+  const js=read('BabyView.html').match(/<script>([\s\S]*)<\/script>/)[1];
+  const c=vm.createContext({document:{addEventListener(){}},window:{addEventListener(){}}});
+  vm.runInContext(js,c);
+  const base={generatedAt:'2030-02-01T14:30:00+09:00',sections:{aiNote:{data:{text:'旧データ'}}}};
+  const baby=c.window.babyPanel;
+  const s=baby.mock(base,'postpartum');
+  assert.equal(s.sections.aiNote.data.text,'ここ3日は、夜の授乳の間隔がやや短めです(記録の傾向であり、診断ではありません)。');
+  assert.equal(s.sections.aiNote.data.updatedAt,base.generatedAt);
+  assert.equal(baby.mock(base,'pregnancy').sections.aiNote,undefined);
+  assert.equal(base.sections.aiNote.data.text,'旧データ');
+});

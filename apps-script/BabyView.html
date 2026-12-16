@@ -271,12 +271,14 @@ window.babyPanel=(function(){
   function mock(base,phase){
     const s={...base,babyMode:phase,sections:{...base.sections}};
     const now=Date.parse(s.generatedAt), iso=h=>new Date(now-h*3600000).toISOString();
+    delete s.sections.aiNote; // 仮表示には実データを持ち込まない。
     if(phase==='pregnancy'){
       const p={dueDate:'2030-05-01',daysToDue:89,gestationWeeks:27,gestationDays:2,gestationMonth:7,overdue:false,
         content:{current:{week:'27',growth:'(仮)この文章は仮のものです。画面表示のための見本です。',advice:'(仮)この文章は仮のものです。家族の予定を書き留める見本です。'},
           previous:null,next:null,message:'今週の内容は準備中です'}};
       s.sections.pregnancy={status:'ok',updatedAt:s.generatedAt,data:p};
     }else {
+      if(phase==='postpartum')s.sections.aiNote={status:'ok',updatedAt:s.generatedAt,data:{text:'ここ3日は、夜の授乳の間隔がやや短めです(記録の傾向であり、診断ではありません)。',updatedAt:s.generatedAt}};
       const daily=Array.from({length:14},(_,i)=>({
         date:new Date(now+9*3600000-(13-i)*day).toISOString().slice(0,10),status:'full',milkMl:150+(i%5)*14,expressedMl:30+(i%3)*9,
         leftMinutes:38+i,rightMinutes:44-i%7,breastFeeds:5+i%4,formulaFeeds:2+i%2,expressedFeeds:1,pee:6+i%5,poop:4+i%3,longestFeedingMinutes:130+(i%5)*13}));
