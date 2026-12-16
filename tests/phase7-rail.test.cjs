@@ -47,12 +47,13 @@ test('異常が続き、不明を挟んだ平常は連続扱いせず、平常2�
   assert.equal(l.status,'normal');assert.equal(l.monitoring,false);
 });
 test('ページの路線見出しと情報ブロックを確認。別路線や投稿を根拠に復旧しない',()=>{
-  const x=setup(), prefix='<h1>京王線</h1><time>12月13日 22時09分更新</time><button>路線を登録</button>';
-  const body='<span>平常運転</span><p>現在､事故･遅延に関する情報はありません。</p>';
+  const x=setup(), prefix='<h1>京王線</h1><time>12月13日 22時09分<!-- -->更新</time><button>路線を登録</button>';
+  const block=(title,body)=>'<div id="mdServiceStatus"><dl><dt><span></span>'+title+'</dt><dd><p>'+body+'</p></dd></dl></div>';
+  const body=block('平常運転','現在､事故･遅延に関する情報はありません。');
   assert.equal(x.railPage_(prefix+body,['京王線']).status,'normal');
   assert.equal(x.railPage_(prefix+body,['副都心線']).status,'unknown');
-  assert.equal(x.railPage_(prefix+'<h2>つぶやき</h2>'+body,['京王線']).status,'unknown');
-  assert.equal(x.railPage_(prefix+'<span>遅延</span><p>車両点検により、一部の列車に遅れが出ています。</p>',['京王線']).status,'abnormal');
+  assert.equal(x.railPage_(prefix+'<h2>つぶやき</h2><span>平常運転</span><p>現在､事故･遅延に関する情報はありません。</p>',['京王線']).status,'unknown');
+  assert.equal(x.railPage_(prefix+block('遅延','車両点検により、一部の列車に遅れが出ています。'),['京王線']).status,'abnormal');
 });
 test('旧URLから確認済み同一路線へのリダイレクトだけを許す。403・429では停止を要求',()=>{
   const x=setup(), calls=[];
@@ -73,4 +74,23 @@ test('未設定とメール確認10分停止は全路線を確認できません
   opts.P7_TRANSIT_ENABLED='true';
   assert.equal(x.transitResponse_(now+599999,props).data.lines.every(l=>l.status==='normal'),true);
   assert.equal(x.transitResponse_(now+600000,props).data.lines.every(l=>l.status==='unknown'),true);
+});
+
+test('現行URLは対象路線に限定。保存URLが空の過去の事象は同一路線のみ確認する',()=>{
+  const x=setup(),target='https://transit.yahoo.co.jp/diainfo/102/0', route=routes()[0];
+  const canon=fixture.replace('https://transit.yahoo.co.jp/traininfo/detail/102/0/',target);
+  assert.equal(x.railMail_('alerts-transit@mail.yahoo.co.jp',canon,now,now,routes()).url,target);
+  assert.equal(x.railMail_('alerts-transit@mail.yahoo.co.jp',canon.replace('/102/','/21/'),now,now,routes()).url,'');
+  const calls=[];
+  x.UrlFetchApp={fetch:url=>{calls.push(url);return {getResponseCode:()=>403};}};
+  assert.equal(x.railFetch_({url:''},route).pause,true);
+  assert.equal(x.railFetch_({url:target},route).pause,true);
+  assert.equal(x.railFetch_({url:target.replace('/102/','/21/')},route).status,'unknown');
+  assert.deepEqual(calls,[target,target]);
+});
+test('Yahoo公開ページにあるコメント入り更新時刻を認識し、コメントやスクリプト内の状態は無視',()=>{
+  const x=setup(), title='<h1 class="title">山手線</h1><span class="subText">12月17日 2時32分<!-- -->更新</span>';
+  const card='<div id="mdServiceStatus"><dl><dt><span class="icnNormalLarge"></span>平常運転</dt><dd class="normal"><p>現在､事故･遅延に関する情報はありません。</p></dd></dl></div>';
+  for(const hidden of ['<!-- '+card+' -->','<script>'+card+'</script>'])assert.equal(x.railPage_(title+hidden,['山手線']).status,'unknown');
+  assert.equal(x.railPage_(title+card,['山手線']).status,'normal');
 });

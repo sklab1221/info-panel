@@ -1,13 +1,21 @@
 // Yahoo!の通知にある対象路線だけを追跡。生のメール・HTMLは保存しない。
 const RAIL = Object.freeze({
+  ids:Object.freeze({'京王線':'102','京王井の頭線':'108','JR山手線':'21','副都心線':'540'}),
   defaults:[['京王線','#DD0077',[]],['京王井の頭線','#1E3A8A',['井の頭線']],['JR山手線','#9ACD32',['山手線','ＪＲ山手線']],['副都心線','#9C5E31',['東京メトロ副都心線']]],
   head:['name','status','summary','asOf','since','url','monitoring','normalStreak','lastCheckedAt','errorStreak'],
   seen:['messageId','receivedAt'], minute:60000, day:86400000,
   host:'https://transit.yahoo.co.jp', source:'alerts-transit@mail.yahoo.co.jp'
 });
 function railUrl_(url) {
-  const m=/^https:\/\/transit\.yahoo\.co\.jp\/traininfo\/detail\/(\d{1,6})\/(\d{1,3})\/?$/.exec(url||'');
-  return m?{url:RAIL.host+'/traininfo/detail/'+m[1]+'/'+m[2]+'/',target:RAIL.host+'/diainfo/'+m[1]+'/'+m[2]}:null;
+  const m=/^https:\/\/transit\.yahoo\.co\.jp\/(traininfo\/detail|diainfo)\/(\d{1,6})\/(\d{1,3})\/?$/.exec(url||'');
+  if(!m)return null;
+  const target=RAIL.host+'/diainfo/'+m[2]+'/'+m[3];
+  const legacy=m[1]==='traininfo/detail';
+  return {url:legacy?RAIL.host+'/traininfo/detail/'+m[2]+'/'+m[3]+'/':target,target,legacy,id:m[2],area:m[3]};
+}
+function railRouteUrl_(url,name){
+  const valid=railUrl_(url), id=RAIL.ids[name];
+  return valid&&id&&valid.id===id&&valid.area==='0'?valid:null;
 }
 function railTrim_(s){return String(s||'').trim().replace(/\s+/g,' ');}
 function railDate_(m,now) {
@@ -44,7 +52,7 @@ function railMail_(from,body,received,now,routes) {
   const asOf=railDate_(m,now), summary=railTrim_(lines.slice(0,dateIndex).join(' ')).slice(0,200);
   if(!asOf||!summary||asOf<received-2*RAIL.day)return null;
   const marker=lines.findIndex((l,i)=>i>dateIndex&&l.includes('最新情報確認はこちら'));
-  const url=marker<0?null:railUrl_((lines[marker+1]||'').trim());
+  const url=marker<0?null:railRouteUrl_((lines[marker+1]||'').trim(),match.name);
   return {name:match.name,summary,asOf,received,url:url?url.url:''};
 }
 function railRoute_(name){return {name,status:'normal',summary:'',asOf:0,since:0,url:'',monitoring:false,normalStreak:0,lastCheckedAt:0,errorStreak:0};}
@@ -56,20 +64,22 @@ function railAlert_(line,mail){
   line.status='abnormal';line.monitoring=true;line.summary=mail.summary;line.asOf=mail.asOf;line.normalStreak=0;
 }
 function railPage_(html,names) {
-  // TODO(要確認): 本人の UrlFetchApp で現行HTMLの平常・異常両方の境界を確認する。
-  // 現行のYahoo!本文は見出し直下に更新日時と状態を表示。つぶやきや後続の領域を判定に使わない。
-  const clean=s=>railTrim_(s.replace(/<[^>]+>/g,' ').replace(/&nbsp;|&#160;/gi,' ').replace(/&amp;/gi,'&'));
-  const h=/\<h1\b[^>]*>([\s\S]{1,400}?)<\/h1\s*>/i.exec(html);
+  // 公式公開HTMLで確認した運行情報の枠に限定し、投稿・別路線を判定に使わない。
+  // TODO(要確認): 本人の UrlFetchApp で現行HTMLを取得し、異常時の表記も確認する。
+  const clean=s=>railTrim_(s.replace(/<!--[\s\S]*?-->/g,'').replace(/<[^>]+>/g,' ').replace(/&nbsp;|&#160;/gi,' ').replace(/&amp;/gi,'&'));
+  html=html.replace(/<!--[\s\S]*?-->/g,'').replace(/<script\b[\s\S]*?<\/script>/gi,'').replace(/<style\b[\s\S]*?<\/style>/gi,'');
+  const h=/<h1\b[^>]*>([\s\S]{1,400}?)<\/h1\s*>/i.exec(html);
   if(!h||!names.includes(clean(h[1])))return {status:'unknown'};
   const after=html.slice(h.index+h[0].length,h.index+h[0].length+24000);
-  const paragraph=after.search(/迂回ルート検索|に関するつぶやき|<h2\b/i);
-  const sub=clean((paragraph<0?after:after.slice(0,paragraph)).replace(/<script\b[\s\S]*?<\/script>/gi,'').replace(/<style\b[\s\S]*?<\/style>/gi,''));
-  const main=/\d{1,2}月\d{1,2}日\s*\d{1,2}時\d{1,2}分更新\s*(?:路線を登録\s*)?/.exec(sub);
-  if(!main)return {status:'unknown'};
-  const block=sub.slice(main.index+main[0].length);
-  if(/^平常運転\s+現在\s*[、､,]\s*事故\s*[・･]\s*遅延に関する情報はありません。/.test(block))return {status:'normal'};
-  const ab=/^(遅延|運転見合わせ|運転再開|運転状況|運休)\s+([^。<>]{4,200}。)/.exec(block);
-  return ab?{status:'abnormal',summary:ab[2].slice(0,200)}:{status:'unknown'};
+  const status=/<div\b[^>]{0,400}\sid=(?:"mdServiceStatus"|'mdServiceStatus')[^>]*>\s*<dl\b[^>]*>([\s\S]{1,8000}?)<\/dl\s*>/i.exec(after);
+  const before=status?clean(after.slice(0,status.index)):'';
+  if(!status||!/\d{1,2}月\d{1,2}日\s*\d{1,2}時\d{1,2}分\s*更新/.test(before))return {status:'unknown'};
+  const details=/^\s*<dt\b[^>]*>([\s\S]*?)<\/dt\s*>\s*<dd\b[^>]*>([\s\S]*?)<\/dd\s*>/i.exec(status[1]);
+  if(!details)return {status:'unknown'};
+  const title=clean(details[1]), summary=clean(details[2]);
+  if(title==='平常運転'&&/^現在\s*[、､,]\s*事故\s*[・･]\s*遅延に関する情報はありません。$/.test(summary))return {status:'normal'};
+  return /^(?:列車)?遅延$|^運転見合わせ$|^運転再開$|^運転状況$|^運休$/.test(title)&&summary.length>=4&&!/^現在.{0,8}遅延に関する情報はありません。/.test(summary)
+    ?{status:'abnormal',summary:summary.slice(0,200)}:{status:'unknown'};
 }
 function railCheck_(line,result,now) {
   line.lastCheckedAt=now;
@@ -150,12 +160,15 @@ function railPoll_(cfg,seen,now){
   return {queue:queue.sort((a,b)=>a.asOf-b.asOf),added};
 }
 function railFetch_(line,route){
-  const known=railUrl_(line.url);
+  // 過去に新URLが読み捨てられた路線も、対応表の同じ路線だけ回復確認する。
+  const id=RAIL.ids[route.name];
+  const known=railRouteUrl_(line.url||(id?RAIL.host+'/diainfo/'+id+'/0':''),route.name);
   if(!known)return {status:'unknown'};
   const opts={muteHttpExceptions:true,followRedirects:false};
   try{
     let response=UrlFetchApp.fetch(known.url,opts);
     if([301,302,303,307,308].includes(response.getResponseCode())){
+      if(!known.legacy)return {status:'unknown'};
       const headers=response.getHeaders(), key=Object.keys(headers).find(n=>n.toLowerCase()==='location');
       const dest=key?headers[key]:'';
       if(dest!==known.target&&dest!==known.target.slice(RAIL.host.length))return {status:'unknown'};
