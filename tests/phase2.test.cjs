@@ -3,7 +3,7 @@ const {test}=require('node:test'), {strict:assert}=require('node:assert');
 const {readFileSync}=require('node:fs'), {join}=require('node:path');
 const {createContext,runInContext}=require('node:vm'), {createHash}=require('node:crypto');
 const base=Date.parse('2026-01-01T14:50:00Z'), hour=3600000, day=24*hour;
-const code=['Code.gs','Providers.gs','RemoControls.gs'].map(f=>readFileSync(join(__dirname,'../apps-script',f),'utf8')).join('\n');
+const code=['Code.gs','Providers.gs','RemoControls.gs','SwitchBot.gs'].map(f=>readFileSync(join(__dirname,'../apps-script',f),'utf8')).join('\n');
 const fixtureKey=()=> 'x'.repeat(39)+'y';
 const jst=(ms)=>new Date(ms+9*hour).toISOString();
 function setup(){
@@ -43,7 +43,7 @@ function setup(){
 test('トークン不一致・欠落・重複や未対応アクションでは取得しない',()=>{
   const t=setup();
   for(const k of [[],['bad'],[fixtureKey(),fixtureKey()],['x'.repeat(40)]]) assert.deepEqual(t.api('state',k),{error:'unauthorized'});
-  assert.deepEqual(t.api('plug'),{error:'unsupported_action'});
+  assert.deepEqual(t.api('unimplemented'),{error:'unsupported_action'});
   assert.deepEqual(JSON.parse(t.ctx.doPost()),{error:'invalid_body'});
   assert.equal(t.flags.weather+t.flags.calendar,0);
 });

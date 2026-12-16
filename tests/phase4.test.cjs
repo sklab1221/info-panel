@@ -1,7 +1,7 @@
 'use strict';
 const {test}=require('node:test'), assert=require('node:assert/strict');
 const {readFileSync}=require('node:fs'),{join}=require('node:path'),{createContext,runInContext}=require('node:vm'),{createHash}=require('node:crypto');
-const code=['Code.gs','Providers.gs','Trash.gs','TrashSheets.gs','TrashImport.gs','Remo.gs','RemoControls.gs'].map(n=>readFileSync(join(__dirname,'../apps-script',n),'utf8')).join('\n');
+const code=['Code.gs','Providers.gs','Trash.gs','TrashSheets.gs','TrashImport.gs','Remo.gs','RemoControls.gs','SwitchBot.gs'].map(n=>readFileSync(join(__dirname,'../apps-script',n),'utf8')).join('\n');
 function fixture(){
   const start=Date.parse('2031-02-01T12:00:00Z');
   const auth='k'.repeat(36),bearer='z'.repeat(24);

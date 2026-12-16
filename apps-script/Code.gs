@@ -14,6 +14,7 @@ function doGet(e) {
     if(action==='dashboard')return HtmlService.createTemplateFromFile('Dashboard').evaluate()
       .setTitle('家族のいちにち').addMetaTag('viewport','width=device-width, initial-scale=1');
     const props=PropertiesService.getScriptProperties();
+    if(action==='plug'||action==='plug_status')return json_(plugGet_(p,props,action));
     if (!authorized_(k,props.getProperty('API_SHARED_TOKEN'))) return json_({error:'unauthorized'});
     if(action!=='state') return json_({error:'unsupported_action'});
     return json_(state_(Date.now(),props));
@@ -22,7 +23,14 @@ function doGet(e) {
 // Apps Script内に同梱した固定ファイルのみ。入力されたファイル名は使わない。
 function includeBabyView_() {return HtmlService.createHtmlOutputFromFile('BabyView').getContent();}
 function includeCharts_() {return HtmlService.createHtmlOutputFromFile('ChartLib').getContent();}
-function doPost(e) {return json_(remoPost_(e));}
+function doPost(e) {
+  const request=plugPostRequest_(e);
+  if(request) {
+    try{return json_(plugRun_(request,PropertiesService.getScriptProperties()));}
+    catch(_){return json_({ok:false,error:'temporarily_unavailable'});}
+  }
+  return json_(remoPost_(e));
+}
 function json_(data) {return ContentService.createTextOutput(JSON.stringify(data)).setMimeType(ContentService.MimeType.JSON);}
 function authorized_(provided,saved) {
   const valid=v=>typeof v==='string' && /^[A-Za-z0-9_-]{32,128}$/.test(v);
