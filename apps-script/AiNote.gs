@@ -15,7 +15,7 @@ function aiNoteSection_(now,props){
   const sheet=SpreadsheetApp.openById(id).getSheetByName('ai_note');
   if(!sheet)return null;
   const [raw,at]=sheet.getRange('A1:B1').getValues()[0];
-  const text=typeof raw==='string'?raw.trim():'';
+  const text=typeof raw==='string'?raw.replace(/[（(]\s*記録の傾向であり、診断ではありません[。.]?\s*[）)]/g,'').replace(/記録の傾向であり、診断ではありません。/g,'').trim():'';
   if(!text||Array.from(text).length>200)return null;
   const updated=aiNoteTimestamp_(at);
   if(!Number.isFinite(updated)||updated>now||now-updated>AI_NOTE_MAX_AGE)return null;

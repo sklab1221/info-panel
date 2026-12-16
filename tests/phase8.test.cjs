@@ -43,7 +43,7 @@ test('所見UIはプレーンテキストだけで描画し、期限外を除く
   const text='<img src=x onerror="alert(1)">', stamp=new Date(now-age).toISOString();
   const item=c.window.babyPanel.aiNoteView({sections:{aiNote:{data:{text,updatedAt:stamp}}}},now);
   assert.equal(item.children[1].textContent,text);assert.equal(item.children[0].textContent,'AIの所見');
-  assert.equal(item.children[2].textContent,'記録の傾向であり、診断ではありません。');
+  assert.equal(item.children.length,2);
   assert.equal(c.window.babyPanel.aiNoteView({sections:{aiNote:{data:{text,updatedAt:stamp}}}},now+1),null);
 });
 
@@ -54,8 +54,15 @@ test('ダッシュボードのmockは産後のみ所見を生成し、妊娠時�
   const base={generatedAt:'2030-02-01T14:30:00+09:00',sections:{aiNote:{data:{text:'旧データ'}}}};
   const baby=c.window.babyPanel;
   const s=baby.mock(base,'postpartum');
-  assert.equal(s.sections.aiNote.data.text,'ここ3日は、夜の授乳の間隔がやや短めです(記録の傾向であり、診断ではありません)。');
+  assert.equal(s.sections.aiNote.data.text,'ここ3日は、夜の授乳の間隔がやや短めです。');
   assert.equal(s.sections.aiNote.data.updatedAt,base.generatedAt);
   assert.equal(baby.mock(base,'pregnancy').sections.aiNote,undefined);
   assert.equal(base.sections.aiNote.data.text,'旧データ');
+});
+
+test('旧所見の定型文だけを除き、本文とその他の文は保持する',()=>{
+  const timestamp=new Date(now).toISOString();
+  assert.equal(rig(['記録の傾向であり、診断ではありません。',timestamp]).get(key).sections.aiNote,undefined);
+  assert.equal(rig(['夜の間隔が短めです（記録の傾向であり、診断ではありません）。\n体重は増加傾向です。',timestamp]).get(key).sections.aiNote.data.text,'夜の間隔が短めです。\n体重は増加傾向です。');
+  assert.equal(rig(['夜の間隔が短めです。\n記録の傾向であり、診断ではありません。',timestamp]).get(key).sections.aiNote.data.text,'夜の間隔が短めです。');
 });
