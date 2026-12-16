@@ -6,7 +6,7 @@
 
 1. 本人がYahoo!乗換案内で京王線、京王井の頭線、JR山手線、副都心線の通知を有効化。Gmailで送信元 `alerts-transit@mail.yahoo.co.jp` のメールに、ご自身の「Yahoo!路線情報」ラベルが付くフィルタを作ります。実際のラベル名は非公開 `config` の `transit_gmail_label` に設定します。ラベルは検索文字列ではなく名前で直接参照します。
 2. Apps Scriptへフェーズ7の更新を反映する際、[GmailApp.getUserLabelByName](https://developers.google.com/apps-script/reference/gmail/gmail-app#gmailappgetuserlabelbynamename) のための `https://mail.google.com/` 承認が必要です。Googleが提示する権限はメール全般に及びます。この実装は設定したラベルのスレッドだけを調べ、直近2日かつ対象送信元の未処理メールだけ本文を取得し、送信・削除・既読変更はしません。本文全体、宛名、広告は保存しません。権限を本人が確認・承認するまで実行しないでください。
-3. 認可と非公開設定の確認後、スクリプト プロパティ `P7_TRANSIT_ENABLED=true` で取り込み開始。復旧ページ確認は別途 `P7_TRANSIT_SCRAPE_ENABLED=true` にしたときだけ有効です。いずれも設定されていなければ動作しません。既存の `tick` を使用し、新規トリガーを追加しません。路線色 `line_color` は路線名→色、別名 `transit_aliases` は路線名→文字列配列のJSONです。
+3. 認可と非公開設定の確認後、スクリプト プロパティ `P7_TRANSIT_ENABLED=true` で取り込み開始。復旧ページ確認は別途 `P7_TRANSIT_SCRAPE_ENABLED=true` にしたときだけ有効です。いずれも設定されていなければ動作しません。既存の `tick` があれば再利用します。なければ、Googleの権限を確認・承認した本人がエディタで `installTickTrigger` を一度だけ実行し、トリガー一覧に `tick` が1件だけあることを確認します。フェーズ7専用のトリガーは作りません。復旧確認を無効のまま取り込みを開始すれば、ウェブ画面にメールの確認時刻が出ることを確認できます。時刻が出ない場合は、Apps Scriptの実行履歴で `tick` が動いているかと、Gmailに設定どおりのラベルがあるかを確認してください。路線色 `line_color` は路線名→色、別名 `transit_aliases` は路線名→文字列配列のJSONです。
 4. `transit_lines` に路線の状態・事象・時刻・検証済みページURLと監視状態、`transit_mail_seen` にメッセージIDと受信時刻を保存します。台帳は非公開です。メール確認が10分止まったら全路線を「確認できません」と表示します。復旧確認は異常中の登録路線に限り、平常を2回確認して終了します。403または429で停止を挟み、ページが変わったり読めなかったりしても平常扱いにしません。Yahoo!の公開HTMLは平常表示だけを確認済みで、実際の異常表示と認可後のUrlFetchAppによる取得の確認は未実施です。
 
 ## バス時刻表
