@@ -53,6 +53,15 @@ h1,h2,h3,p{margin:0} h2,h3{margin-bottom:16px}
 form input{border:1px solid var(--rule);border-radius:15px;min-height:64px;background:var(--bg);padding:14px;width:min(420px,90vw)}
 form label{display:block;margin:15px 0 5px}
 @media(max-width:900px){header{flex-wrap:wrap}.grid{grid-template-columns:1fr}.weather{grid-template-columns:repeat(4,1fr)}}
+.stack{display:grid;gap:16px;align-content:stretch;grid-template-rows:auto 1fr;min-width:0}
+.mobility .panel{padding:clamp(12px,1.2vw,23px)}
+.mobility h2{margin-bottom:5px;font-size:1.05em}
+.mobility .section-title small{white-space:nowrap;font-size:.66em}
+.mobility-row{display:flex;align-items:center;gap:8px;background:transparent;width:100%;padding:3px 5px;border:none;border-radius:0;text-align:left;position:relative;margin:0;border-bottom:1px solid var(--rule);min-height:64px}
+.mobility-mark{height:1.7em;width:8px;flex:0 0 8px;border-radius:4px;background:var(--line-color,var(--muted))}
+.rail-name{font-weight:700;font-size:.9em}.rail-state{margin-left:auto;font-size:.72em;white-space:nowrap}.rail-normal{color:var(--accent)}.rail-abnormal{color:var(--warn)}.rail-stop{color:var(--ink);background:#a32f41;border-radius:6px;padding:1px 4px}.rail-unknown{color:var(--muted)}
+.rail-detail{margin:2px 0;padding:4px 8px;border-radius:8px;background:var(--attention);font-size:.78em}.rail-detail strong{color:var(--warn)}.rail-detail p{line-height:1.22;margin:3px 0}.rail-detail small{font-size:.85em}
+.bus-id{min-width:3em;font-size:.9em}.bus-id small{display:block;font-size:.72em}.bus-dest{font-size:.66em;color:var(--muted);min-width:3em;overflow-wrap:anywhere}.bus-times{margin-left:auto;display:flex;gap:.45em;font-size:.78em;text-align:right;white-space:nowrap}.bus-times small{display:block;font-size:.76em}.bus-times .soon{color:var(--accent)}.bus-hour{display:flex;align-items:start;gap:12px}.bus-hour>b{flex:0 0 3em}.bus-hour>div{display:flex;flex-wrap:wrap;gap:8px 18px}.bus-departure{display:inline-flex;align-items:baseline;gap:5px}.bus-future{color:var(--accent)}.bus-past{color:var(--muted)}
 </style>
 <?!= includeCharts_(); ?>
 <?!= includeBabyView_(); ?>
@@ -73,8 +82,14 @@ form label{display:block;margin:15px 0 5px}
 <div id="family-home">
 <div class="grid">
   <section id="baby-hero" class="panel hero baby-hero" aria-label="赤ちゃんと妊娠期"></section>
-  <section class="panel"><div class="section-title"><h2>今日の予定</h2><button data-detail="calendar">詳細</button></div><div id="calendar"></div></section>
-  <section class="panel"><div class="section-title"><h2>ゴミ出し</h2><button data-detail="trash">14日分</button></div><div id="trash"></div></section>
+  <div class="stack">
+    <section class="panel"><div class="section-title"><h2>今日の予定</h2><button data-detail="calendar">詳細</button></div><div id="calendar"></div></section>
+    <section class="panel"><div class="section-title"><h2>ゴミ出し</h2><button data-detail="trash">14日分</button></div><div id="trash"></div></section>
+  </div>
+  <div class="stack mobility">
+    <section class="panel"><div class="section-title"><h2>鉄道運行情報</h2><small id="rail-updated"></small></div><div id="rail"></div></section>
+    <section class="panel"><h2>バス時刻表</h2><div id="bus"></div></section>
+  </div>
 </div>
 <section class="panel weather" id="weather" aria-label="週間天気"></section>
 </div>
@@ -173,6 +188,8 @@ form label{display:block;margin:15px 0 5px}
       label.style.gridColumn='1/-1';out.push(label);
       attach($('#weather'),out);
     });
+    set('transit',sections().transit,railPaint);
+    set('bus',sections().bus,busPaint);
     freshLabel();
     if(window.babyPanel)babyPanel.start(state,open,mock,mockPage);
   }
@@ -228,6 +245,129 @@ form label{display:block;margin:15px 0 5px}
     open(title,out,message);
     if(focus) for(const b of els.body.querySelectorAll('[data-control]'))if(JSON.stringify(b.dataset)===focus&&!b.disabled)b.focus();
   }
+  // 参照データの文字列はtextContentで表示し、色は16進コードのみに限定する。
+  const dayKinds={weekday:'平日',saturday:'土曜',holiday:'日祝'};
+  const ymdTime=t=>t?new Intl.DateTimeFormat('ja-JP',{...jst,month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).format(new Date(t)):'';
+  const firstText=v=>v&&(typeof v==='string'?v:v.time)||'';
+  function mobilityRow(kind,index,color){
+    const b=node('button',undefined,'mobility-row');
+    b.dataset[kind]=String(index);
+    const marker=node('span',undefined,'mobility-mark');
+    marker.setAttribute('aria-hidden','true');
+    if(/^#[0-9a-f]{6}$/i.test(color||''))marker.style.setProperty('--line-color',color);
+    b.append(marker);return b;
+  }
+  function railDetail(l,full){
+    const out=node('div',undefined,full?'list-item':'rail-detail');
+    if(l.occurredAt)out.append(node('strong',formatTime(l.occurredAt)+' 発生'));
+    out.append(node('p',(full?l.summary:l.detail||l.summary)||l.statusLabel||'確認できません'));
+    if(l.lastCheckedAt)out.append(node('small','最新状況確認: '+(full?ymdTime(l.lastCheckedAt):formatTime(l.lastCheckedAt))));
+    return out;
+  }
+  function railPaint(){
+    const d=data('transit'),out=[];
+    $('#rail-updated').textContent=d&&d.mailCheckedAt?ymdTime(d.mailCheckedAt)+' 更新':'';
+    let alerts=0;
+    for(let i=0;i<(d&&d.lines||[]).length;i++){
+      const l=d.lines[i],b=mobilityRow('rail',i,l.color),stop=l.statusLabel==='運転見合わせ';
+      const shape=l.status==='normal'?'●':l.status==='abnormal'?(stop?'■':'▲'):'—';
+      const name=l.statusLabel||(l.status==='normal'?'平常運転':'確認できません');
+      b.append(node('span',l.name,'rail-name'),node('span',shape+' '+name,'rail-state rail-'+(stop?'stop':l.status)));
+      out.push(b);
+      if(l.status==='abnormal'&&++alerts<=2)out.push(railDetail(l,false));
+    }
+    if(alerts>2)out.push(min('ほか'+(alerts-2)+'路線で異常'));
+    if(!out.length)out.push(min('鉄道運行情報を確認できません。'));
+    const stale=warning('transit');if(stale)out.push(stale);
+    attach($('#rail'),out);
+  }
+  function busPaint(){
+    const d=data('bus'),out=[];
+    for(let i=0;i<(d&&d.routes||[]).length;i++){
+      const r=d.routes[i],b=mobilityRow('bus',i,r.color),id=node('b',r.route,'bus-id'),times=node('span',undefined,'bus-times');
+      id.append(node('small',r.operatorLabel||r.operator));
+      if(r.ended)times.append(min('本日は終了'+(r.firstTomorrow?' ・ 翌'+firstText(r.firstTomorrow):'')));
+      else if(!(r.next||[]).length)times.append(min('時刻表未設定'));
+      else r.next.slice(0,3).forEach((dep,n)=>{
+        const t=node(n?'span':'strong',dep.time,n?'':'soon');
+        if(n===0&&Number.isFinite(dep.minutesUntil))t.append(node('small',dep.minutesUntil===0?'まもなく':'あと'+dep.minutesUntil+'分'));
+        times.append(t);
+      });
+      if(r.dummy)id.append(node('small','仮時刻表'));
+      const dest=r.next&&r.next[0]&&r.next[0].destination||r.destination;
+      b.append(id,node('span',dest||'','bus-dest'),times);out.push(b);
+    }
+    if(!out.length)out.push(min('バス時刻表は未取得です。'));
+    if(d&&d.holidayUnverified)out.push(min('祝日判定未確認'));
+    const stale=warning('bus');if(stale)out.push(stale);
+    attach($('#bus'),out);
+  }
+  function railPanel(index){
+    const d=data('transit'),l=d&&d.lines&&d.lines[index];if(!l)return;
+    selected={type:'rail',index};
+    open(l.name,[node('strong',l.statusLabel||'確認できません'),railDetail(l,true)]);
+  }
+  function busPanel(index,type,focus){
+    const d=data('bus'),r=d&&d.routes&&d.routes[index];if(!r)return;
+    type=Object.prototype.hasOwnProperty.call(dayKinds,type)?type:d.dayType||'weekday';
+    selected={type:'bus',index,dayType:type};
+    const controls=node('div',undefined,'controls'),out=[min([r.operatorLabel||r.operator,r.stop,r.destination].filter(Boolean).join(' ・ ')),controls];
+    for(const key of Object.keys(dayKinds)){
+      const button=node('button',dayKinds[key]);
+      button.dataset.busKind=key;button.setAttribute('aria-pressed',String(type===key));controls.append(button);
+    }
+    const key=selected;
+    if(!mock){
+      out.push(min('時刻表を読み込み中…'));
+      open(r.route+' 全時間帯の時刻表',out);
+      if(focus)controls.querySelector('[aria-pressed=true]').focus({preventScroll:true});
+      const finish=result=>{
+        if(selected!==key||!els.details.open)return;
+        out.pop();
+        if(!result||result.error||!Array.isArray(result.rows)){
+          out.push(min('時刻表を確認できません。'));
+          open(r.route+' 全時間帯の時刻表',out);return;
+        }
+        fill(result.rows,result.source,result.dummy,result.holidayUnverified);
+      };
+      google.script.run.withSuccessHandler(finish).withFailureHandler(()=>finish(null)).apiBusFull(token,r.route,type);
+      return;
+    }
+    fill(mockBusRows(index,type),'比較用ダミー',true,false);
+    function fill(schedule,source,dummy,holidayUnverified){
+    const buckets=new Map();
+    schedule.forEach(v=>{
+      const dep=typeof v==='string'?{time:v}:v, time=dep&&dep.time;
+      if(!/^\d{2}:[0-5]\d$/.test(time||''))return;
+      const hour=Number(time.slice(0,2));if(!buckets.has(hour))buckets.set(hour,[]);
+      buckets.get(hour).push(dep);
+    });
+    const now=formatTime(mock?state.generatedAt:Date.now()), current=Number(now.slice(0,2));
+    let anchor=null;
+    [...buckets.keys()].sort((a,b)=>a-b).forEach(hour=>{
+      const row=node('div',undefined,'list-item bus-hour'), slots=node('div');
+      row.append(node('b',hour+'時'),slots);
+      if(!anchor&&type===d.dayType&&hour>=current)anchor=row;
+      for(const dep of buckets.get(hour)){
+        const next=type===d.dayType&&dep.time>=now, slot=node('span',undefined,'bus-departure '+(next?'bus-future':type===d.dayType?'bus-past':''));
+        slot.append(node('strong',dep.time.slice(3)));
+        const details=[dep.destination||r.destination,dep.via&&'経由：'+dep.via,dep.note].filter(Boolean);
+        if(details.length)slot.append(node('small',details.join(' ・ ')));
+        slots.append(slot);
+      }
+      out.push(row);
+    });
+    if(!buckets.size)out.push(min('この曜日の時刻表は未設定です。'));
+    const sources=source||r.sources||d.sources||[];
+    for(const src of Array.isArray(sources)?sources:[sources])if(src)out.push(min('出典：'+(typeof src==='string'?src:src.label||src.name||'')));
+    if(dummy)out.push(min('この時刻表はダミーです。実際の乗車には使用しないでください。'));
+    if(holidayUnverified)out.push(min('祝日判定を確認できません。'));
+    out.push(min('時刻表の情報です。バスの現在位置・遅れは表示しません。'));
+    open((r.route||'')+' 全時間帯の時刻表',out);
+    if(anchor)anchor.scrollIntoView({block:'nearest'});
+    if(focus){const b=controls.querySelector('[aria-pressed=true]');if(b)b.focus({preventScroll:true});}
+    }
+  }
   function other(type,value){
     selected={type};
     if(type==='calendar')open('今日の予定',listCalendar(Infinity));
@@ -251,6 +391,29 @@ form label{display:block;margin:15px 0 5px}
       open('時間別天気',d.hourly.slice(value*24,value*24+24).map(h=>node('div',formatTime(h.time)+'　'+symbol(h.code)+'　'+h.temperature+'℃　'+(h.precipitationProbability===null?'—':h.precipitationProbability+'%'),'list-item')));
     }
   }
+  const mockRouteNames=['吉05','吉06','吉14','鷹66'];
+  function mockBusRows(index,type){
+    const interval=[18,20,30,20][index], first=[880,884,876,882][index], shift=type==='saturday'?2:type==='holiday'?5:0;
+    let start=first+shift;while(start-interval>=330)start-=interval;
+    const rows=[];
+    for(let m=start;m<=1440;m+=interval)rows.push({time:String(Math.floor(m/60)).padStart(2,'0')+':'+String(m%60).padStart(2,'0'),
+      destination:index===3?'青空駅':'木の葉駅',via:'',note:''});
+    return rows;
+  }
+  function mockTransport(ok){
+    const at=t=>'2030-02-01T'+t+':00+09:00';
+    const transit=ok({mailCheckedAt:at('14:28'),lines:['京王線','京王井の頭線','JR山手線','副都心線'].map((name,i)=>({
+      name,color:['#DD0077','#1E3A8A','#9ACD32','#9C5E31'][i],
+      status:['normal','unknown','normal','abnormal'][i],statusLabel:['平常運転','確認できません','平常運転','遅延'][i],
+      occurredAt:i===3?at('13:12'):null, lastCheckedAt:at('14:28'),
+      summary:i===3?'13:12頃、車両点検の影響で、一部列車に遅れが出ています。':'',
+      detail:i===3?'車両点検の影響で、一部列車に遅れが出ています。':''
+    }))});
+    const bus=ok({dayType:'weekday',routes:mockRouteNames.map((route,i)=>({route,color:i===3?'#00377E':'#C8361B',
+      operatorLabel:i===3?'京王':'小田急',dummy:true,stop:i<2?'12番のりば':'11番のりば',next:mockBusRows(i,'weekday').filter(v=>v.time>='14:30').slice(0,3).map(dep=>({...dep,
+      minutesUntil:Number(dep.time.slice(0,2))*60+Number(dep.time.slice(3))-870}))})),sources:['比較用ダミー']});
+    return {transit,bus};
+  }
   const mockState=()=>{
     const stamp=new Date().toISOString(), ok=data=>({status:'ok',updatedAt:stamp,data});
     const ac={id:'aircon',name:'エアコン',type:'ac',available:true,settings:{mode:'warm',temperature:'22',unit:'c',power:false},buttons:[
@@ -260,7 +423,7 @@ form label{display:block;margin:15px 0 5px}
     ]};
     const light={id:'light',name:'照明',type:'light',available:true,buttons:[{id:'power',name:'電源切替'}]};
     const tv={id:'tv',name:'テレビ',type:'tv',available:true,buttons:[{id:'power',name:'電源切替'},{id:'volumeDown',name:'音量−'},{id:'volumeUp',name:'音量＋'}]};
-    return {generatedAt:stamp,sections:{room:ok({rooms:[{id:'a',name:'リビング',temperature:21.5,humidity:49},{id:'b',name:'寝室',temperature:20}]}),
+    return {generatedAt:stamp,sections:{...mockTransport(ok),room:ok({rooms:[{id:'a',name:'リビング',temperature:21.5,humidity:49},{id:'b',name:'寝室',temperature:20}]}),
       remo:ok({rooms:[{id:'a',name:'リビング',appliances:[ac,light,tv]},{id:'b',name:'寝室',appliances:[light,ac]}]}),
       calendar:ok({events:[{title:'サンプルの予定',allDay:true}]}),trash:ok({now:null,next:null,upcoming:[],notices:[],message:'仮表示'}),
       weather:ok({daily:Array.from({length:7},(_,i)=>({date:'2030-02-0'+(i+1),code:[0,2,3,61,1,0,2][i],high:13-i%3,low:3+i%2,precipitationProbability:[10,20,30,80,20,10,20][i]})),
@@ -346,6 +509,9 @@ form label{display:block;margin:15px 0 5px}
     const b=e.target.closest('button');if(!b||b.disabled)return;
     if(b.dataset.room)roomPanel(b.dataset.room);
     else if(b.dataset.control)command(b);
+    else if(b.dataset.rail!==undefined)railPanel(Number(b.dataset.rail));
+    else if(b.dataset.bus!==undefined)busPanel(Number(b.dataset.bus));
+    else if(b.dataset.busKind&&selected&&selected.type==='bus')busPanel(selected.index,b.dataset.busKind,true);
     else if(b.dataset.detail)other(b.dataset.detail);
     else if(b.dataset.weather!==undefined)other('weather',Number(b.dataset.weather));
   });

@@ -16,11 +16,29 @@ function doGet(e) {
     const props=PropertiesService.getScriptProperties();
     if(action==='plug'||action==='plug_status')return json_(plugGet_(p,props,action));
     if (!authorized_(k,props.getProperty('API_SHARED_TOKEN'))) return json_({error:'unauthorized'});
+    if(action==='bus_full') {
+      if(Object.keys(p).some(name=>!['action','k','route','dayType'].includes(name))||
+        !Array.isArray(p.route)||p.route.length!==1||
+        (p.dayType&&(!Array.isArray(p.dayType)||p.dayType.length!==1)))return json_({error:'invalid_request'});
+      return json_(busDetailFor_(props,p.route[0],p.dayType&&p.dayType[0]));
+    }
     if(action!=='state') return json_({error:'unsupported_action'});
     return json_(state_(Date.now(),props));
   } catch (_) {return json_({error:'temporarily_unavailable'});}
 }
 // Apps Script内に同梱した固定ファイルのみ。入力されたファイル名は使わない。
+function apiBusFull(k,route,dayType) {
+  try{
+    const props=PropertiesService.getScriptProperties();
+    if(!authorized_(k,props.getProperty('API_SHARED_TOKEN')))return {error:'unauthorized'};
+    return busDetailFor_(props,route,dayType);
+  }catch(_){return {error:'temporarily_unavailable'};}
+}
+function busDetailFor_(props,route,dayType){
+  if(!['吉05','吉06','吉14','鷹66'].includes(route)||
+    (dayType!==undefined&&!['weekday','saturday','holiday'].includes(dayType)))return {error:'invalid_request'};
+  return busFullResponse_(Date.now(),props,route,dayType);
+}
 function includeBabyView_() {return HtmlService.createHtmlOutputFromFile('BabyView').getContent();}
 function includeCharts_() {return HtmlService.createHtmlOutputFromFile('ChartLib').getContent();}
 function doPost(e) {
@@ -100,6 +118,8 @@ function state_(now,props) {
     out.room={status:'error',updatedAt:null,data:null};
     out.remo={status:'error',updatedAt:null,data:null};
   }
+  try{out.transit=transitResponse_(now,props);}catch(_){out.transit={status:'error',updatedAt:null,data:null};}
+  try{out.bus=busResponse_(now,props);}catch(_){out.bus={status:'error',updatedAt:null,data:null};}
   // フィードの失敗で天気・家電などを空にしない。
   let babyMode='pregnancy';
   try{
@@ -139,7 +159,10 @@ function tick() {
   if(!lock.tryLock(100))return;
   try {
     const props=PropertiesService.getScriptProperties(),now=Date.now();
-    if(claimTick_(props,now))try{babyArchiveTick_(props,now);}catch(_){}
+    if(claimTick_(props,now)){
+      try{transitTick_(props,now);}catch(_){}
+      try{babyArchiveTick_(props,now);}catch(_){}
+    }
   }
   finally {lock.releaseLock();}
 }

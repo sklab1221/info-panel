@@ -1,0 +1,121 @@
+#!/usr/bin/env python3
+"""鷹66の静的GTFSから、指定した3種類の代表日について調布駅北口発の便を抽出。"""
+import argparse
+import csv
+import io
+import os
+import re
+import sys
+import urllib.parse
+import urllib.request
+import zipfile
+from datetime import date
+
+LIMIT = 100 * 1024 * 1024
+DAYS = ('monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday', 'sunday')
+TYPES = ('weekday', 'saturday', 'holiday')
+
+def bounded(stream):
+    payload = stream.read(LIMIT + 1)
+    if len(payload) > LIMIT:
+        raise ValueError('入力ファイルが大きすぎます')
+    return payload
+
+def download(url):
+    uri = urllib.parse.urlsplit(url)
+    if (uri.scheme, uri.netloc) != ('https', 'api.odpt.org') or uri.query or uri.fragment:
+        raise ValueError('クエリのないODPT API HTTPS URLを指定してください')
+    key = os.environ.get('ODPT_ACCESS_TOKEN', '').strip()
+    if not key:
+        raise ValueError('ODPT_ACCESS_TOKENを設定してください')
+    class NoRedirect(urllib.request.HTTPRedirectHandler):
+        def redirect_request(self, req, fp, code, msg, headers, newurl):
+            return None
+    opener = urllib.request.build_opener(NoRedirect)
+    try:
+        with opener.open(url + '?' + urllib.parse.urlencode({'acl:consumerKey': key}), timeout=30) as response:
+            return bounded(response)
+    except Exception:
+        raise ValueError('ODPTの取得に失敗しました。静的データURL、鍵、利用権限を確認してください') from None
+
+def table(z, name, optional=False):
+    try:
+        f = z.getinfo(name + '.txt')
+    except KeyError:
+        if optional:
+            return []
+        raise ValueError(name + '.txt がありません') from None
+    if f.file_size > LIMIT:
+        raise ValueError(name + '.txt が大きすぎます')
+    with z.open(f) as stream:
+        return list(csv.DictReader(io.TextIOWrapper(stream, encoding='utf-8-sig', newline='')))
+
+def clean(value):
+    s = (value or '').strip()
+    if s.startswith(('=', '+', '-', '@')):
+        raise ValueError('シートへ安全に取り込めない値が含まれます')
+    return s
+
+def import_rows(payload, days, stop, destination):
+    with zipfile.ZipFile(io.BytesIO(payload)) as z:
+        routes = {r['route_id'] for r in table(z, 'routes') if (r.get('route_short_name') or '').strip() == '鷹66'}
+        stops = {r['stop_id'] for r in table(z, 'stops') if (r.get('stop_name') or '').strip() == stop}
+        trips = {r['trip_id']: r for r in table(z, 'trips') if r['route_id'] in routes and destination in (r.get('trip_headsign') or '')}
+        if not routes or not stops or not trips:
+            raise ValueError('系統・停留所・行き先がGTFSに一致しません')
+        calendar = table(z, 'calendar', optional=True)
+        exceptions = table(z, 'calendar_dates', optional=True)
+        depart = {}
+        for r in table(z, 'stop_times'):
+            if r['trip_id'] not in trips or r['stop_id'] not in stops or r.get('pickup_type') == '1':
+                continue
+            time = r['departure_time']
+            m = re.fullmatch(r'(\d{1,2}):([0-5]\d):([0-5]\d)', time)
+            if not m or int(m[1]) >= 48 or m[3] != '00':
+                raise ValueError('分単位に変換できない出発時刻があります')
+            k = r['trip_id']
+            if k in depart:
+                raise ValueError('同じ便に対象停留所が複数あります。停留所名を確認してください')
+            depart[k] = f'{int(m[1]):02}:{m[2]}'
+        if any(r['trip_id'] in depart for r in table(z, 'frequencies', optional=True)):
+            raise ValueError('頻度指定便には未対応です')
+        for day_type, day in zip(TYPES, days):
+            d = day.strftime('%Y%m%d')
+            active = {r['service_id'] for r in calendar if r['start_date'] <= d <= r['end_date'] and r[DAYS[day.weekday()]] == '1'}
+            for r in exceptions:
+                if r['date'] != d:
+                    continue
+                if r['exception_type'] == '1':
+                    active.add(r['service_id'])
+                elif r['exception_type'] == '2':
+                    active.discard(r['service_id'])
+            rows = [[ '鷹66','keio',day_type,time,clean(trips[k]['trip_headsign']),'',''] for k,time in depart.items() if trips[k]['service_id'] in active]
+            if not rows:
+                raise ValueError(f'{day_type}に対象便がありません。代表日・データ有効期間を確認してください')
+            yield from sorted(rows, key=lambda row: row[3:])
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    src = parser.add_mutually_exclusive_group(required=True)
+    src.add_argument('--zip')
+    src.add_argument('--url')
+    for name in TYPES:
+        parser.add_argument('--'+name, type=date.fromisoformat, required=True)
+    parser.add_argument('--stop', default='調布駅北口')
+    parser.add_argument('--destination', default='三鷹駅南口')
+    args = parser.parse_args()
+    try:
+        if args.zip:
+            with open(args.zip, 'rb') as stream:
+                payload = bounded(stream)
+        else:
+            payload = download(args.url)
+        rows = list(import_rows(payload, [getattr(args,t) for t in TYPES], args.stop, args.destination))
+        out = csv.writer(sys.stdout, lineterminator='\n')
+        out.writerow(['route','operator','day_type','depart_time','destination','via','note'])
+        out.writerows(rows)
+    except (OSError, ValueError, KeyError, zipfile.BadZipFile) as exc:
+        parser.exit(1, f'取り込み不可: {exc}\n')
+
+if __name__ == '__main__':
+    main()
